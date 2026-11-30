@@ -239,10 +239,12 @@ small converter tool lives in `tools/FbxToXConverter/`:
   `Model … "Mesh"` node; arrays are inline, spanning multiple lines).
 - Unrolls polygon-vertex attributes (normals `ByVertice`/`ByPolygonVertex`,
   UVs `Direct`/`IndexToDirect`) into a split vertex list.
-- Flips the V texture coordinate (`v = 1 - v`): FBX/Maya UV space is
-  bottom-up, DirectX `.x` and MonoGame sample top-down. Without the flip the
-  hull atlas lands upside down on the model and reads as stretched or
-  misaligned.
+- Copies the UVs through unchanged. MonoGame's `.x` importer
+  (`XImporter` → `OpenAssetImporter`) always runs Assimp with
+  `PostProcessSteps.FlipUVs`, which converts FBX/Maya's bottom-up UV space to
+  the top-down space the renderer samples. Flipping V in the converter as
+  well would flip twice and put the hull atlas upside down on the model
+  (reads as stretched or misaligned).
 - Fan-triangulates polygons.
 - Bakes the owning node transform into a `FrameTransformMatrix` so the bone
   hierarchy matches what the original XNA pipeline produced.

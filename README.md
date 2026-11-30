@@ -351,10 +351,12 @@ entering from above.
   in the pilot's team colour. The pick is applied to the pilot's loadout at
   the start and on every respawn, the escort flies its own hull, and the HUD
   shows its name
-* [x] Correct ship textures — the FBX → `.x` converter now flips the V
-  texture coordinate (FBX/Maya UVs are bottom-up, DirectX `.x` and MonoGame
-  are top-down), so the hull atlases land on the right faces instead of being
-  stretched across the model
+* [x] Correct ship textures — the FBX → `.x` converter copies the UVs
+  through unchanged. MonoGame imports `.x` through Assimp with
+  `PostProcessSteps.FlipUVs`, which already turns FBX/Maya's bottom-up UV
+  space into the top-down space the renderer samples; flipping again in the
+  converter cancelled that and left every hull atlas upside down (exhaust
+  strip on the nose, black gaps across the saucer)
 * [x] Level backdrops — level 1 (and the fallback levels) picks one of the
   four `Space_Background1-4` images at random per level, drawn stretched over
   the whole viewport with a subtle ship-following parallax

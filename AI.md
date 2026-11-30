@@ -317,13 +317,15 @@ dotnet run --project tools/FbxToXConverter -- assets/models/<name>.fbx
 
 It writes `<name>.x` next to the source, bakes the node transform into a
 `FrameTransformMatrix`, unrolls polygon-vertex attributes and fan-triangulates
-polygons. It also **flips V** (`v = 1 - v`): FBX/Maya UVs are bottom-up while
-DirectX `.x` and MonoGame sample top-down, and without the flip the hull
-atlases land upside down (exhaust strip on the nose, cockpit on the tail) and
-read as stretched/misaligned. The FBX parser only understands the FBX 6.0
-*inline array* syntax (`Vertices: 1,2,…` terminated by a blank line) and
-name-based `Connect:` links — not FBX 6.1+ `*N { a: … }` arrays or numeric-ID
-connections.
+polygons. It **copies the UVs unchanged** — do not flip V here. MonoGame's
+`.x` importer (`XImporter` → `OpenAssetImporter`) always runs Assimp with
+`PostProcessSteps.FlipUVs`, which converts FBX/Maya's bottom-up UV space into
+the top-down space the renderer samples. Flipping in the converter too is a
+double flip: the hull atlases land upside down (exhaust strip on the nose,
+black gaps across the saucer) and read as stretched/misaligned. The FBX parser
+only understands the FBX 6.0 *inline array* syntax (`Vertices: 1,2,…`
+terminated by a blank line) and name-based `Connect:` links — not FBX 6.1+
+`*N { a: … }` arrays or numeric-ID connections.
 
 ## Networking library invariants
 
