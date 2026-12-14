@@ -6,10 +6,13 @@
 //menu screens can show the real hulls (and their team colors) before the
 //match starts. The camera sits in front of the hull and looks down at it from
 //30 degrees, so the spin shows its top and sides instead of a flat top view.
+//A pitch offset (the R key on the selection screens) tips the hull further, so
+//the underside can be inspected too.
 //-----------------------------------------------------------------------------
 #endregion
 
 #region Using Statements
+using GalactikWars.Entities;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
@@ -105,11 +108,13 @@ namespace GalactikWars.Screens
 
         ///<summary>
         ///Draws a hull spinning around its own center inside <paramref name="bounds"/>.
-        ///Pass a tint to draw the ambient light in a team color (allies and
-        ///enemies); the pilot's own hull is drawn untinted, like in gameplay.
+        ///<paramref name="rotation"/> spins it about its vertical axis and
+        ///<paramref name="pitch"/> tilts it, so the top and the underside can be
+        ///inspected. The p1/p2 textures already carry the team color, so no
+        ///tint is applied.
         ///</summary>
         public void Draw(string modelName, Rectangle bounds, float rotation,
-            Vector3? tint)
+            float pitch = 0.0f)
         {
             Model model = LoadModel(modelName);
 
@@ -148,9 +153,10 @@ namespace GalactikWars.Screens
                 distance + 2 * radius);
 
             //same orientation convention as Ship.RotationMatrix (the nose stays
-            //in the top-down plane), spun about the hull's own center
+            //in the top-down plane), spun about the hull's own center; R tips
+            //the hull further about X so the underside becomes visible
             Matrix world = Matrix.CreateTranslation(-sphere.Center) *
-                Matrix.CreateRotationX(MathHelper.PiOver2) *
+                Matrix.CreateRotationX(MathHelper.PiOver2 + pitch) *
                 Matrix.CreateRotationZ(rotation);
 
             Viewport previousViewport = graphicsDevice.Viewport;
@@ -169,8 +175,7 @@ namespace GalactikWars.Screens
                 foreach (BasicEffect effect in mesh.Effects)
                 {
                     effect.EnableDefaultLighting();
-                    effect.AmbientLightColor =
-                        tint ?? new Vector3(0.55f, 0.55f, 0.55f);
+                    effect.AmbientLightColor = new Vector3(0.55f, 0.55f, 0.55f);
                     effect.World =
                         absoluteTransforms[mesh.ParentBone.Index] * world;
                     effect.View = view;

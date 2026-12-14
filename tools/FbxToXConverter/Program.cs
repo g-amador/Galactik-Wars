@@ -17,13 +17,20 @@ using System.Text.RegularExpressions;
 //   - parses Mesh Model nodes (vertices, polygon indices, normals, UVs),
 //   - unrolls polygon-vertex attributes into a split vertex list,
 //   - fan-triangulates polygons,
-//   - copies the V texture coordinate through unchanged: MonoGame's .x
-//     importer (Assimp) already applies PostProcessSteps.FlipUVs, which
-//     turns FBX/Maya's bottom-up UV space into the top-down space the
-//     renderer samples. Flipping here as well would cancel that and leave
-//     every hull with its atlas upside down,
+//   - flips the V texture coordinate (v = 1 - v): the renderer samples the
+//     hull atlases with V growing down from the top row of the image, which
+//     is the opposite of the bottom-up UV space Maya exported. Without the
+//     flip every hull shows its atlas upside down, which is easiest to spot
+//     on the blue team's paint,
 //   - bakes the node transform into a FrameTransformMatrix, so the bone
 //     hierarchy matches what the original XNA pipeline produced,
+//   - keeps the source materials: each hull is split into an atlas-textured
+//     body plus flat-coloured cockpit and engine materials, so the .x gets one
+//     material per source material and per-face material indices. Collapsing
+//     them into a single atlas material paints the cockpit and engines with
+//     whatever atlas art sits under their unused UVs, which is what made the
+//     blue hulls look wrong while the red ones (whose cockpit UVs happen to
+//     land on dark art) looked acceptable,
 //   - writes a DirectX .x text file next to the source, referencing the
 //     model texture from the Textures folder.
 // -----------------------------------------------------------------------------
@@ -81,34 +88,15 @@ namespace FbxToXConverter
             }
 
             // --- Extract texture filename --------------------------------------
-            string textureFile = null;
-
-            Match textureMatch = Regex.Match(text, @"RelativeFilename:\s+""([^""]*)""");
-            if (textureMatch.Success)
-            {
-                textureFile = textureMatch.Groups[1].Value;
-
-                // Resolve against the Textures folder, matching on file name.
-                string name = Path.GetFileName(textureFile);
-                string modelsDir = Path.GetDirectoryName(Path.GetFullPath(path));
-                string texturesDir = Path.Combine(modelsDir, "..", "Textures");
-
-                foreach (string candidate in Directory.GetFiles(texturesDir))
-                {
-                    if (string.Equals(Path.GetFileName(candidate), name,
-                                      StringComparison.OrdinalIgnoreCase))
-                    {
-                        textureFile = $@"..\textures\{Path.GetFileName(candidate)}";
-                        break;
-                    }
-                }
-            }
+            string textureFile = ResolveTexture(path, text);
 
             // --- Build combined mesh -------------------------------------------
             List<float> outPositions = new List<float>();
             List<float> outNormals = new List<float>();
             List<float> outUvs = new List<float>();
             List<int[]> outFaces = new List<int[]>();
+            List<int> outFaceMaterials = new List<int>();
+            List<FbxMaterial> outMaterials = new List<FbxMaterial>();
 
             foreach (FbxObject mesh in meshes)
             {
@@ -117,19 +105,22 @@ namespace FbxToXConverter
                 Vector3 scaling = ReadLcl(mesh.Body, "Lcl Scaling",
                                           new Vector3(1, 1, 1));
 
-                AddGeometry(mesh.Body, translation, rotation, scaling,
-                            outPositions, outNormals, outUvs, outFaces);
+                AddGeometry(mesh.Body, mesh.Name, text, textureFile,
+                            translation, rotation, scaling,
+                            outPositions, outNormals, outUvs, outFaces,
+                            outFaceMaterials, outMaterials);
             }
 
             // --- Write .x -------------------------------------------------------
             string output = BuildXFile(outPositions, outNormals, outUvs,
-                                       outFaces, textureFile);
+                                       outFaces, outFaceMaterials, outMaterials);
 
             string outputPath = Path.ChangeExtension(path, ".x");
             File.WriteAllText(outputPath, output, Encoding.ASCII);
 
             Console.WriteLine($"  vertices: {outPositions.Count / 3}, " +
                               $"faces: {outFaces.Count}, " +
+                              $"materials: {outMaterials.Count}, " +
                               $"texture: {textureFile ?? "none"}");
             Console.WriteLine($"  wrote {outputPath}");
         }
@@ -224,6 +215,152 @@ namespace FbxToXConverter
         }
 
         // -----------------------------------------------------------------------
+        // Materials
+        // -----------------------------------------------------------------------
+
+        class FbxMaterial
+        {
+            public string Name;
+            public Vector3 Diffuse = new Vector3(1, 1, 1);
+            public Vector3 Specular = new Vector3(0, 0, 0);
+            public Vector3 Emissive = new Vector3(0, 0, 0);
+            public float SpecularPower = 18f;
+            public string TextureFile;
+        }
+
+        /// <summary>
+        /// Resolves the texture the model references into a path relative to the
+        /// Models folder, matching on file name against the Textures folder.
+        /// </summary>
+        static string ResolveTexture(string path, string text)
+        {
+            Match textureMatch = Regex.Match(text,
+                @"RelativeFilename:\s+""([^""]*)""");
+
+            if (!textureMatch.Success)
+            {
+                return null;
+            }
+
+            string textureFile = textureMatch.Groups[1].Value;
+            string name = Path.GetFileName(textureFile);
+            string modelsDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            string texturesDir = Path.Combine(modelsDir, "..", "Textures");
+
+            foreach (string candidate in Directory.GetFiles(texturesDir))
+            {
+                if (string.Equals(Path.GetFileName(candidate), name,
+                                  StringComparison.OrdinalIgnoreCase))
+                {
+                    return $@"..\textures\{Path.GetFileName(candidate)}";
+                }
+            }
+
+            return textureFile;
+        }
+
+        /// <summary>
+        /// Reads the materials connected to one mesh model, in connection order,
+        /// which is the order LayerElementMaterial indexes into.
+        /// </summary>
+        static List<FbxMaterial> ReadModelMaterials(string text, string modelName)
+        {
+            List<FbxMaterial> materials = new List<FbxMaterial>();
+
+            // The mesh model name still carries its FBX namespace ("Model::"),
+            // while the connection lines spell the bare name.
+            string bareName = modelName.StartsWith("Model::")
+                ? modelName.Substring("Model::".Length)
+                : modelName;
+
+            Regex connect = new Regex(
+                @"Connect:\s*""OO""\s*,\s*""Material::(?<name>[^""]*)""\s*," +
+                @"\s*""Model::(?<model>[^""]*)""",
+                RegexOptions.Compiled);
+
+            foreach (Match match in connect.Matches(text))
+            {
+                if (match.Groups["model"].Value == bareName)
+                {
+                    materials.Add(ReadMaterial(text, match.Groups["name"].Value));
+                }
+            }
+
+            return materials;
+        }
+
+        static FbxMaterial ReadMaterial(string text, string name)
+        {
+            FbxMaterial material = new FbxMaterial { Name = name };
+
+            Regex header = new Regex(
+                @"Material:\s*""Material::" + Regex.Escape(name) +
+                @""",\s*""[^""]*""\s*(?=\{)");
+
+            Match match = header.Match(text);
+
+            if (!match.Success)
+            {
+                return material;
+            }
+
+            string body = ExtractBlock(text, match.Index + match.Length);
+
+            if (body == null)
+            {
+                return material;
+            }
+
+            material.Diffuse = ReadColorProperty(body, "Diffuse",
+                                                 new Vector3(1, 1, 1));
+            material.Specular = ReadColorProperty(body, "Specular",
+                                                  new Vector3(0, 0, 0));
+            material.Emissive = ReadColorProperty(body, "Emissive",
+                                                  new Vector3(0, 0, 0));
+            material.SpecularPower = ReadNumberProperty(body, "Shininess", 18f);
+
+            return material;
+        }
+
+        static Vector3 ReadColorProperty(string body, string name,
+                                         Vector3 fallback)
+        {
+            Match match = Regex.Match(body,
+                @"Property:\s*""" + name + @""",\s*""Color"",\s*""[^""]*"",\s*" +
+                @"(-?[\d.eE+-]+)\s*,\s*(-?[\d.eE+-]+)\s*,\s*(-?[\d.eE+-]+)");
+
+            if (!match.Success)
+            {
+                return fallback;
+            }
+
+            return new Vector3
+            {
+                X = ParseFloat(match.Groups[1].Value),
+                Y = ParseFloat(match.Groups[2].Value),
+                Z = ParseFloat(match.Groups[3].Value),
+            };
+        }
+
+        static float ReadNumberProperty(string body, string name, float fallback)
+        {
+            Match match = Regex.Match(body,
+                @"Property:\s*""" + name + @""",\s*""Number"",\s*""[^""]*"",\s*" +
+                @"(-?[\d.eE+-]+)");
+
+            return match.Success ? ParseFloat(match.Groups[1].Value) : fallback;
+        }
+
+        static int[] ReadIntArrayOrEmpty(string body, string name)
+        {
+            Regex start = new Regex($@"(?m)^\s*{Regex.Escape(name)}:\s*(.*)$");
+
+            return start.IsMatch(body)
+                ? ReadIntArray(body, name)
+                : new int[0];
+        }
+
+        // -----------------------------------------------------------------------
         // Geometry conversion
         // -----------------------------------------------------------------------
 
@@ -238,10 +375,13 @@ namespace FbxToXConverter
         /// <summary>
         /// Appends one geometry to the combined output buffers.
         /// </summary>
-        static void AddGeometry(string body, Vector3 translation, Vector3 rotation,
-                                Vector3 scaling, List<float> outPositions,
-                                List<float> outNormals, List<float> outUvs,
-                                List<int[]> outFaces)
+        static void AddGeometry(string body, string modelName, string fileText,
+                                string textureFile, Vector3 translation,
+                                Vector3 rotation, Vector3 scaling,
+                                List<float> outPositions, List<float> outNormals,
+                                List<float> outUvs, List<int[]> outFaces,
+                                List<int> outFaceMaterials,
+                                List<FbxMaterial> outMaterials)
         {
             float[] vertices = ReadFloatArray(body, "Vertices");
             int[] polygonIndices = ReadIntArray(body, "PolygonVertexIndex");
@@ -250,9 +390,21 @@ namespace FbxToXConverter
                                               "Normals", "NormalsIndex");
             MeshLayer uvLayer = ReadLayer(body, "LayerElementUV", "UV", "UVIndex");
 
+            // Per-polygon material and texture assignment. The art pipeline
+            // left the cockpit and engine materials untinted by the atlas, so
+            // the polygons carry a -1 texture id even though the model itself
+            // has a texture; those parts keep their flat diffuse colour.
+            int[] materialIds = ReadIntArrayOrEmpty(body, "Materials");
+            int[] textureIds = ReadIntArrayOrEmpty(body, "TextureId");
+            List<FbxMaterial> sourceMaterials = ReadModelMaterials(fileText,
+                                                                   modelName);
+
+            Dictionary<int, int> materialSlots = new Dictionary<int, int>();
+
             Matrix transform = Matrix.Create(translation, rotation, scaling);
 
             int globalCorner = 0;
+            int polygonIndex = 0;
             List<int> face = new List<int>();
 
             for (int i = 0; i <= polygonIndices.Length; i++)
@@ -288,18 +440,75 @@ namespace FbxToXConverter
                                                      outUvs);
                     }
 
+                    // Resolve the .x material for this polygon: the source
+                    // material, textured only when LayerElementTexture gives
+                    // the polygon a texture id.
+                    int materialIndex = polygonIndex < materialIds.Length
+                        ? materialIds[polygonIndex]
+                        : 0;
+                    bool textured = textureFile != null &&
+                        (textureIds.Length == 0 ||
+                         (polygonIndex < textureIds.Length &&
+                          textureIds[polygonIndex] >= 0));
+
+                    int faceMaterial = MaterialSlot(materialIndex, textured,
+                                                    sourceMaterials,
+                                                    textureFile, materialSlots,
+                                                    outMaterials);
+
                     for (int c = 1; c < face.Count - 1; c++)
                     {
                         outFaces.Add(new[]
                         {
                             cornerVertex[0], cornerVertex[c], cornerVertex[c + 1],
                         });
+                        outFaceMaterials.Add(faceMaterial);
                     }
 
                     globalCorner += face.Count;
+                    polygonIndex++;
                     face.Clear();
                 }
             }
+        }
+
+        /// <summary>
+        /// Maps one (source material, textured?) pair onto a slot in the .x
+        /// material list, adding the material the first time it is seen.
+        /// </summary>
+        static int MaterialSlot(int sourceIndex, bool textured,
+                                List<FbxMaterial> sourceMaterials,
+                                string textureFile,
+                                Dictionary<int, int> slots,
+                                List<FbxMaterial> outMaterials)
+        {
+            bool hasTexture = textured && textureFile != null;
+            int key = sourceIndex * 2 + (hasTexture ? 1 : 0);
+
+            if (slots.TryGetValue(key, out int existing))
+            {
+                return existing;
+            }
+
+            FbxMaterial source =
+                sourceIndex >= 0 && sourceIndex < sourceMaterials.Count
+                    ? sourceMaterials[sourceIndex]
+                    : new FbxMaterial { Name = "material" + sourceIndex };
+
+            outMaterials.Add(new FbxMaterial
+            {
+                Name = source.Name,
+                Diffuse = source.Diffuse,
+                Specular = source.Specular,
+                Emissive = source.Emissive,
+                SpecularPower = source.SpecularPower,
+                TextureFile = hasTexture ? textureFile : null,
+            });
+
+            int slot = outMaterials.Count - 1;
+            slots[key] = slot;
+
+            return slot;
         }
 
         static int EmitCorner(int vertexIndex, int corner, float[] vertices,
@@ -348,11 +557,11 @@ namespace FbxToXConverter
                 u = uvLayer.Data[uvIndex * 2];
                 v = uvLayer.Data[uvIndex * 2 + 1];
 
-                // No V flip here. MonoGame imports .x through Assimp with
-                // PostProcessSteps.FlipUVs, which already converts FBX/Maya's
-                // bottom-up UV space (origin bottom-left) into the top-down
-                // space Direct3D samples. Flipping here too would flip twice
-                // and put the atlas back upside down on the hull.
+                // The renderer samples the atlas with V growing down from the
+                // top row, the opposite of the bottom-up UV space Maya wrote
+                // into the FBX, so flip V once here. Skipping the flip puts
+                // every hull's atlas upside down on the model.
+                v = 1.0f - v;
             }
 
             outUvs.Add(u);
@@ -462,7 +671,8 @@ namespace FbxToXConverter
 
         static string BuildXFile(List<float> positions, List<float> normals,
                                  List<float> uvs, List<int[]> faces,
-                                 string textureFile)
+                                 List<int> faceMaterials,
+                                 List<FbxMaterial> materials)
         {
             StringBuilder x = new StringBuilder();
 
@@ -492,32 +702,51 @@ namespace FbxToXConverter
                 x.AppendLine($"\t3;{face[0]},{face[1]},{face[2]};;");
             }
 
-            // One material for every face.
+            // One material per source material, with the per-face indices the
+            // FBX carried so the atlas-textured body, the flat-coloured cockpit
+            // and the flat-coloured engines stay separate parts.
             x.AppendLine("\tMeshMaterialList {");
-            x.AppendLine("\t\t1;");
+            x.AppendLine($"\t\t{materials.Count};");
             x.AppendLine($"\t\t{faces.Count};");
-            x.Append("\t\t0");
+            x.Append("\t\t");
 
-            for (int i = 1; i < faces.Count; i++)
+            for (int i = 0; i < faceMaterials.Count; i++)
             {
-                x.Append(",0");
+                if (i > 0)
+                {
+                    x.Append(',');
+                }
+
+                x.Append(faceMaterials[i]);
             }
+
             x.AppendLine(";;");
 
-            x.AppendLine("\t\tMaterial Material0 {");
-            x.AppendLine("\t\t\t1.000000;1.000000;1.000000;1.000000;;");
-            x.AppendLine("\t\t\t18.000000;");
-            x.AppendLine("\t\t\t0.000000;0.000000;0.000000;;");
-            x.AppendLine("\t\t\t0.000000;0.000000;0.000000;;");
-
-            if (textureFile != null)
+            for (int i = 0; i < materials.Count; i++)
             {
-                x.AppendLine("\t\t\tTextureFilename {");
-                x.AppendLine($"\t\t\t\t\"{textureFile}\";");
-                x.AppendLine("\t\t\t}");
-            }
+                FbxMaterial material = materials[i];
 
-            x.AppendLine("\t\t}");
+                x.AppendLine($"\t\tMaterial Material{i} {{");
+                x.AppendLine($"\t\t\t{F(material.Diffuse.X)};" +
+                             $"{F(material.Diffuse.Y)};" +
+                             $"{F(material.Diffuse.Z)};1.000000;;");
+                x.AppendLine($"\t\t\t{F(material.SpecularPower)};");
+                x.AppendLine($"\t\t\t{F(material.Specular.X)};" +
+                             $"{F(material.Specular.Y)};" +
+                             $"{F(material.Specular.Z)};;");
+                x.AppendLine($"\t\t\t{F(material.Emissive.X)};" +
+                             $"{F(material.Emissive.Y)};" +
+                             $"{F(material.Emissive.Z)};;");
+
+                if (material.TextureFile != null)
+                {
+                    x.AppendLine("\t\t\tTextureFilename {");
+                    x.AppendLine($"\t\t\t\t\"{material.TextureFile}\";");
+                    x.AppendLine("\t\t\t}");
+                }
+
+                x.AppendLine("\t\t}");
+            }
             x.AppendLine("\t}");
 
             // Normals, indexed exactly like the vertices.

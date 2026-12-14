@@ -12,8 +12,10 @@
 
 #region Using Statements
 using GalactikWars.Entities;
+using GalactikWars.ScreenManager;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 using System;
 using System.Collections.Generic;
 #endregion
@@ -33,6 +35,7 @@ namespace GalactikWars.Screens
 
         private ModelPreviewRenderer preview;
         private float previewRotation;
+        private float previewPitch;
 
         #endregion
 
@@ -103,6 +106,27 @@ namespace GalactikWars.Screens
         }
 
         ///<summary>
+        ///R tips both previews a further 45 degrees about X, so the hulls can
+        ///be inspected from the side, the top and below.
+        ///</summary>
+        public override void HandleInput(InputState input)
+        {
+            base.HandleInput(input);
+
+            if (input == null || !input.IsNewKeyPress(Keys.R))
+            {
+                return;
+            }
+
+            previewPitch += MathHelper.PiOver4;
+
+            if (previewPitch >= MathHelper.TwoPi)
+            {
+                previewPitch -= MathHelper.TwoPi;
+            }
+        }
+
+        ///<summary>
         ///The escort hull is catalogued as a p1 model; swap it to the p2 family
         ///when the pilot flies red so the texture matches the team color.
         ///</summary>
@@ -139,11 +163,9 @@ namespace GalactikWars.Screens
                 shipBounds.Right + gap, shipBounds.Y,
                 shipBounds.Width, shipBounds.Height);
 
-            //the pilot's own hull is drawn untinted (its texture carries the
-            //team color); the escort wears the team tint, exactly as in game
-            preview?.Draw(ship.ModelName, shipBounds, previewRotation, null);
+            preview?.Draw(ship.ModelName, shipBounds, previewRotation, previewPitch);
             preview?.Draw(EscortModelName(escort), escortBounds, previewRotation,
-                ship.TeamTint);
+                previewPitch);
 
             base.Draw(gameTime);
 
@@ -198,12 +220,18 @@ namespace GalactikWars.Screens
                 (shipBounds.Center.X + escortBounds.Center.X) / 2, y,
                 teamColor);
 
-            y += font.LineSpacing;
+            //the previews hug the right edge, so the long hints are centred on
+            //the window (and pinned to its bottom so they never clip)
+            float hintX = ScreenManager.GraphicsDevice.Viewport.Width / 2.0f;
+            float hintY = ScreenManager.GraphicsDevice.Viewport.Height
+                - font.LineSpacing * 2 - 8;
 
             DrawCentered(spriteBatch, font,
-                "Your hull and escort fly this colour.",
-                (shipBounds.Center.X + escortBounds.Center.X) / 2, y,
+                "Your hull and escort fly this colour.", hintX, hintY,
                 textColor);
+
+            DrawCentered(spriteBatch, font, "R: tip the hulls", hintX,
+                hintY + font.LineSpacing, textColor);
 
             spriteBatch.End();
         }

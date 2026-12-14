@@ -11,8 +11,10 @@
 
 #region Using Statements
 using GalactikWars.Entities;
+using GalactikWars.ScreenManager;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 using System;
 #endregion
 
@@ -28,6 +30,7 @@ namespace GalactikWars.Screens
 
         private ModelPreviewRenderer preview;
         private float previewRotation;
+        private float previewPitch;
 
         //true while the pilot is looking at the blue (p1) paint scheme
         private bool blueTeam = true;
@@ -97,6 +100,27 @@ namespace GalactikWars.Screens
         }
 
         ///<summary>
+        ///R tips the preview a further 45 degrees about X, so the hull can be
+        ///inspected from the side, the top and below.
+        ///</summary>
+        public override void HandleInput(InputState input)
+        {
+            base.HandleInput(input);
+
+            if (input == null || !input.IsNewKeyPress(Keys.R))
+            {
+                return;
+            }
+
+            previewPitch += MathHelper.PiOver4;
+
+            if (previewPitch >= MathHelper.TwoPi)
+            {
+                previewPitch -= MathHelper.TwoPi;
+            }
+        }
+
+        ///<summary>
         ///Cancelling returns to the main menu (this screen is pushed on top of
         ///it, so it is still in the screen stack).
         ///</summary>
@@ -105,7 +129,9 @@ namespace GalactikWars.Screens
             ExitScreen();
         }
 
-        ///<summary>The hull and paint scheme the pilot is looking at now.</summary>
+        ///<summary>
+        ///The hull and paint scheme the pilot is looking at now.
+        ///</summary>
         private ShipProfile CurrentShip => ShipProfile.Create(SelectedEntry, blueTeam);
 
         #endregion
@@ -131,7 +157,7 @@ namespace GalactikWars.Screens
             ShipProfile ship = CurrentShip;
             Rectangle bounds = PreviewBounds;
 
-            preview?.Draw(ship.ModelName, bounds, previewRotation, null);
+            preview?.Draw(ship.ModelName, bounds, previewRotation, previewPitch);
 
             base.Draw(gameTime);
 
@@ -168,7 +194,7 @@ namespace GalactikWars.Screens
 
             string title = ship.Name;
             string team = "Team: " + ship.TeamName;
-            string hint = "Left / Right changes the colour.";
+            string hint = "Left / Right: colour   R: tip the hull";
 
             Vector2 anchor = new(bounds.Center.X, bounds.Bottom + 12);
             float y = anchor.Y;
@@ -179,7 +205,13 @@ namespace GalactikWars.Screens
 
             DrawCentered(spriteBatch, font, team, anchor.X, ref y, teamColor);
 
-            DrawCentered(spriteBatch, font, hint, anchor.X, ref y, textColor);
+            //the preview hugs the right edge, so the long hints are centred on
+            //the window (and pinned to its bottom so they never clip)
+            float hintX = ScreenManager.GraphicsDevice.Viewport.Width / 2.0f;
+            float hintY = ScreenManager.GraphicsDevice.Viewport.Height
+                - font.LineSpacing * 2 - 8;
+
+            DrawCentered(spriteBatch, font, hint, hintX, hintY, textColor);
 
             spriteBatch.End();
         }
@@ -191,12 +223,21 @@ namespace GalactikWars.Screens
         private static void DrawCentered(SpriteBatch spriteBatch, SpriteFont font,
             string text, float x, ref float y, Color color)
         {
+            DrawCentered(spriteBatch, font, text, x, y, color);
+
+            y += font.LineSpacing;
+        }
+
+        ///<summary>
+        ///Draws a line centered on <paramref name="x"/> at a fixed height.
+        ///</summary>
+        private static void DrawCentered(SpriteBatch spriteBatch, SpriteFont font,
+            string text, float x, float y, Color color)
+        {
             Vector2 size = font.MeasureString(text);
 
             spriteBatch.DrawString(font, text,
                 new Vector2(x - size.X / 2, y), color);
-
-            y += font.LineSpacing;
         }
 
         #endregion

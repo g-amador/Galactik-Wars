@@ -108,7 +108,8 @@ collision pass between ships, asteroids and projectiles; `Particles/`
 `Entities/ScrollingBackground` is the level 2+ Raptor-style backdrop: it
 stretches the rotated `textures/starfield` (the 10000x4000 source turned 90°
 and scaled to 1280x3200, so one screen shows a slice of a long strip) to the
-viewport width and loops it top → down with linear wrapping (the gameplay
+viewport width and flies it from start to end once per level with linear
+wrapping, stopping on the last slice where the boss waits (the gameplay
 screen draws it with `SamplerState.LinearWrap`). Level 1 instead picks one of
 `textures/Space_Background1-4` at random per level and draws it with a
 parallax shift.
@@ -239,12 +240,20 @@ small converter tool lives in `tools/FbxToXConverter/`:
   `Model … "Mesh"` node; arrays are inline, spanning multiple lines).
 - Unrolls polygon-vertex attributes (normals `ByVertice`/`ByPolygonVertex`,
   UVs `Direct`/`IndexToDirect`) into a split vertex list.
-- Copies the UVs through unchanged. MonoGame's `.x` importer
-  (`XImporter` → `OpenAssetImporter`) always runs Assimp with
-  `PostProcessSteps.FlipUVs`, which converts FBX/Maya's bottom-up UV space to
-  the top-down space the renderer samples. Flipping V in the converter as
-  well would flip twice and put the hull atlas upside down on the model
-  (reads as stretched or misaligned).
+- Flips the V texture coordinate (`v = 1 - v`). The hull atlases are sampled
+  with V growing down from the top row of the image, the opposite of the
+  bottom-up UV space Maya wrote into the FBX; without the flip every red hull
+  shows its atlas upside down (exhaust strip on the nose, black gaps across
+  the saucer).
+- Keeps the source materials. Each hull is split into an atlas-textured body
+  plus flat-coloured cockpit and engine materials, and the FBX marks per
+  polygon whether it is textured (`LayerElementTexture`) and which material it
+  uses (`LayerElementMaterial`). The `.x` gets one `Material` per pair with the
+  source diffuse/specular/shininess values and only the body pointing at the
+  atlas. Flattening everything into one atlas material - what the converter did
+  before - painted the cockpit and engines with whatever atlas art sat under
+  their unused UVs, which is why the blue Pencil and Wedge looked wrong while
+  the red hulls (whose cockpit covers only a few hundred triangles) passed.
 - Fan-triangulates polygons.
 - Bakes the owning node transform into a `FrameTransformMatrix` so the bone
   hierarchy matches what the original XNA pipeline produced.

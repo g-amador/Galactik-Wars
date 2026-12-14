@@ -204,11 +204,11 @@ How the game plays today — keep these in sync when touching gameplay code:
   `CheckForEnemyBulletAlly`); kills score `EnemyShipBonus` (500) and the
   atom bomb also wipes the squadron. **Team colors**: the paint scheme picked
   on the ship screen decides the teams (`p1` hulls = blue team, `p2` = red,
-  from `ShipProfile` in `LoadContent`) — every `EnemyShip` carries a `Tint`
-  set at spawn: the ally wears the player's color, enemies the opposite
-  color; the player hull itself is drawn untinted. Enemy and escort models
-  are swapped into their team's family with `ShipProfile.ForTeam` so the
-  textures match the tint. **Ship-vs-ship shield collisions**
+  from `ShipProfile` in `LoadContent`); the hull's own texture carries the
+  team colour, so every ship is drawn with the same neutral ambient light
+  (no extra tint). Enemy and escort models are swapped into their team's
+  family with `ShipProfile.ForTeam` so their textures match the team.
+  **Ship-vs-ship shield collisions**
   (`CheckForPlayerEnemyShipCollision`, `CheckForAllyEnemyShipCollision`):
   hull contact drains both shields by `ShipCollideDamage` (15) — while
   both hold, the ships bounce apart (`BounceApart`: opposing impulses of
@@ -227,10 +227,12 @@ How the game plays today — keep these in sync when touching gameplay code:
   in front of the hull, 30 degrees above its plane, far back with a narrow
   field of view so it keeps its proportions, auto-framed from the model's
   merged bounding sphere, drawn into a back-buffer sub-viewport); the spin
-  is a yaw turn, so the hull is seen from the front instead of the top. The
+  is a yaw turn, so the hull is seen from the front instead of the top, and
+  `R` tips the hull over in 45° steps for a look at the top and underside. The
   pick is passed to `EscortSelectionScreen(ship)` and then to
   `GameplayScreenSinglePlayer(ship, escort)`, which loads exactly that hull
-  (the old random pick is gone) and derives the team tints from it.
+  (the old random pick is gone); the p1/p2 model family supplies the team
+  colour.
 - **Escort selection (phase 3, single-player only)**: `ShipSelectionScreen`
   pushes `EscortSelectionScreen` **on top of** itself (`AddScreen`, so Escape
   returns to the ship picker). Choosing an entry loads
@@ -241,9 +243,9 @@ How the game plays today — keep these in sync when touching gameplay code:
   screen calls `Player.ApplyEscort` in `LoadContent`, and `WarpToCenter`
   refills from `Player.Escort`, so the advantage survives every respawn. The
   escort screen previews the pilot's hull next to the highlighted escort,
-  tinted with the pilot's team color; the escort's hull is
-  `EscortProfile.AllyModelName` swapped into the pilot's team family with
-  `ShipProfile.ForTeam`, and the HUD draws `Escort: <name>`. `EscortProfile.
+  both in the pilot's team colour (the texture supplies it); the escort's
+  hull is `EscortProfile.AllyModelName` swapped into the pilot's team family
+  with `ShipProfile.ForTeam`, and the HUD draws `Escort: <name>`. `EscortProfile.
   Standard` is the fallback loadout when no escort is picked.
 - **Death flow (single-player)**: no manual respawn key. When the ship dies
   with lives left, a 1 s `respawnTimer` calls `WarpToCenter()` with the
@@ -257,19 +259,19 @@ How the game plays today — keep these in sync when touching gameplay code:
   following the ship. From `GameVariables.FirstScrollingLevel` (2) onwards,
   `ScrollingBackground` draws `textures/starfield` as the Raptor-style
   backdrop: the texture is stretched to the window width and sampled with
-  `SamplerState.LinearWrap` while `scrollY` runs backwards through the
-  texture, so the stars move top → down and the loop is seamless. The
-  gameplay screen must `Begin` with `SamplerState.LinearWrap` for that draw
-  (it does), and it owns/disposes the starfield texture —
-  `ScrollingBackground.UnLoadContent` only drops the reference. Multiplayer
-  picks one of the same four backdrops at random and has no scrolling
-  starfield.
+  `SamplerState.LinearWrap`, and the level flies it once from its start to
+  its end, holding on the last slice where the boss waits (the class also
+  supports a seamless looping mode). The gameplay screen must `Begin` with
+  `SamplerState.LinearWrap` for that draw (it does), and it owns/disposes the
+  starfield texture — `ScrollingBackground.UnLoadContent` only drops the
+  reference. Multiplayer picks one of the same four backdrops at random and
+  has no scrolling starfield.
 - **Starfield asset**: `assets/textures/starfield.jpg` is the 10000x4000
   source; the build uses `starfield.png`, the same image rotated 90° and
   scaled to 1280x3200, so a 720p screen shows one slice of a long vertical
-  strip instead of squashing the whole panorama. The planned level 2
-  traverses that strip once from start to end with the boss at the end; for
-  now it loops.
+  strip instead of squashing the whole panorama. `ScrollingBackground` with
+  `traverseOnce` flies that strip from start to end and stops there;
+  `ResetTraversal` restarts it for the next level.
 - **Level 2 movement (planned, not implemented yet)**: when the level/boss
   work lands, level 2 becomes a fixed-screen vertical shooter — `W`/`A`/`S`/`D`
   move up/left/down/right only (no rotation, no thrust-along-facing) and the
@@ -283,6 +285,25 @@ How the game plays today — keep these in sync when touching gameplay code:
 - **Lighting**: `SetupEffectDefaults` and `DrawModel` in both gameplay
   screens set `effect.AmbientLightColor` to `(0.55, 0.55, 0.55)` right after
   `EnableDefaultLighting()` — it is a `Vector3`, not a `Color`.
+- **Hull UV convention**: both teams' atlases are sampled with V growing down
+  from the top row, so the FBX converter flips V once (`v = 1 - v`). That flip
+  is correct for both teams; the hull atlases match their models' UV layouts
+  (measured: only 0.5–4% of the textured UV area of the blue hulls lands on
+  transparent texels), so do not add a per-team flip or an atlas rotation.
+- **Hull materials**: the FBX splits each hull into an atlas-textured body plus
+  flat-coloured cockpit and engine materials (`LayerElementMaterial` +
+  `LayerElementTexture` per polygon). The converter must keep them: the `.x`
+  carries one `Material` per source material, with the source diffuse,
+  specular and shininess values, and only the body carries a
+  `TextureFilename`. Merging them into one atlas material — the previous
+  behaviour — left ~42% of the blue Pencil's faces (the cockpit) sampling
+  arbitrary atlas art, which is what looked broken about the blue Pencil and
+  Wedge. `ModelMesh.Effects` therefore holds several `BasicEffect`s per hull,
+  and the ones for flat materials have `Texture == null`.
+- **Preview tilt**: `ModelPreviewRenderer.Draw` takes a `pitch`; the ship and
+  escort screens add `MathHelper.PiOver4` per `R` press and pass it to
+  `Matrix.CreateRotationX(MathHelper.PiOver2 + pitch)`, so the hull can be
+  inspected from the side, the top and below while it spins.
 
 ## Content project rules (`assets/Content.mgcb`)
 
@@ -317,12 +338,20 @@ dotnet run --project tools/FbxToXConverter -- assets/models/<name>.fbx
 
 It writes `<name>.x` next to the source, bakes the node transform into a
 `FrameTransformMatrix`, unrolls polygon-vertex attributes and fan-triangulates
-polygons. It **copies the UVs unchanged** — do not flip V here. MonoGame's
-`.x` importer (`XImporter` → `OpenAssetImporter`) always runs Assimp with
-`PostProcessSteps.FlipUVs`, which converts FBX/Maya's bottom-up UV space into
-the top-down space the renderer samples. Flipping in the converter too is a
-double flip: the hull atlases land upside down (exhaust strip on the nose,
-black gaps across the saucer) and read as stretched/misaligned. The FBX parser
+polygons. It **flips V** (`v = 1 - v`): the hull atlases are sampled with V
+growing down from the top row of the image, the opposite of the bottom-up UV
+space Maya wrote into the FBX. Without the flip every hull shows its atlas
+upside down (exhaust strip on the nose, black gaps across the saucer). Both
+teams use the same convention — red was simply easier to notice first, so do
+not add a per-team flip. It also **keeps the source materials**: the FBX splits
+each hull into an atlas-textured body plus flat-coloured cockpit and engine
+materials (`LayerElementMaterial` per polygon), and `LayerElementTexture` marks
+each polygon as textured or not. The `.x` gets one `Material` per source
+material, carrying the source diffuse/specular/shininess values, with a
+`TextureFilename` only on the textured ones. Do not collapse them back into a
+single atlas material: that paints the cockpit and engines with whatever atlas
+art sits under their unused UVs, which is what made the blue Pencil and Wedge
+look wrong. The FBX parser
 only understands the FBX 6.0 *inline array* syntax (`Vertices: 1,2,…`
 terminated by a blank line) and name-based `Connect:` links — not FBX 6.1+
 `*N { a: … }` arrays or numeric-ID connections.

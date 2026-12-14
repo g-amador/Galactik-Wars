@@ -8,6 +8,7 @@
 #endregion
 
 #region Using Statements
+using GalactikWars.Entities;
 using GalactikWars.ScreenManager;
 using GalactikWars.Screens;
 using Microsoft.Xna.Framework;

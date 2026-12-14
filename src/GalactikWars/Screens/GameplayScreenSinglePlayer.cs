@@ -101,11 +101,6 @@ namespace GalactikWars.Screens
         private float enemyRespawnTimer = 0.0f;
         private float allyRespawnTimer = 0.0f;
 
-        //team colors: the ally wears the player's colors, the enemies the
-        //opposite color (set from the player's hull in LoadContent)
-        private Vector3 playerTeamColor = new(0.15f, 0.30f, 0.70f);
-        private Vector3 enemyTeamColor = new(0.70f, 0.12f, 0.12f);
-
         private Vector2 scorePosition = new(60, 110);
         private Vector2 shieldPosition = new(60, 90);
         private Vector2 remainingLivesPosition = new(60, 70);
@@ -194,11 +189,6 @@ namespace GalactikWars.Screens
 
             p.ship.Model = content.Load<Model>(shipModelName);
 
-            //team colors: the chosen hull decides the teams — the ally wears
-            //the player's colors and the enemies the opposite color
-            playerTeamColor = shipProfile.TeamTint;
-            enemyTeamColor = shipProfile.EnemyTeamTint;
-
             p.ship.Transforms = SetupEffectDefaults(p.ship.Model);
             p.ship.IsActive = true;
 
@@ -227,8 +217,11 @@ namespace GalactikWars.Screens
             {
                 myBackground = new ScrollingBackground();
                 starfieldTexture = content.Load<Texture2D>("textures/starfield");
+
+                //level 2+ flies the strip from its start to its end once,
+                //then holds there while the level finishes
                 myBackground.LoadContent(ScreenManager.GraphicsDevice,
-                    starfieldTexture);
+                    starfieldTexture, true);
             }
 
             particlesTexture = content.Load<Texture2D>("textures/multicolored");
@@ -336,6 +329,12 @@ namespace GalactikWars.Screens
             //every level gets a fresh backdrop; the starfield only kicks in
             //from level 2 onwards
             ChooseSpaceBackground();
+
+            //a scrolling level starts its strip from the beginning again
+            if (myBackground != null && UseScrollingBackground)
+            {
+                myBackground.ResetTraversal();
+            }
 
             for (int i = 0; i < GameVariables.NumAsteroids2; i++)
             {
@@ -448,8 +447,6 @@ namespace GalactikWars.Screens
                 Model = model,
                 Transforms = enemyShipTransforms[hull],
                 Shield = GameVariables.Shield,
-                //the enemies wear the opposite color of the player's team
-                Tint = enemyTeamColor,
                 //stagger the opening shots between ships
                 fireTimer = 1.5f + (float)random.NextDouble()
             };
@@ -483,8 +480,6 @@ namespace GalactikWars.Screens
             allyShip.Model = allyShipModel;
             allyShip.Transforms = allyShipTransforms;
             allyShip.Shield = GameVariables.Shield;
-            //the ally wears the player's team colors
-            allyShip.Tint = playerTeamColor;
             allyShip.fireTimer = 1.0f;
             allyShip.Radius = allyShipModel.Meshes[0].BoundingSphere.Radius
                 * GameVariables.shipBoundingSphereScale * 2;
@@ -1634,8 +1629,8 @@ namespace GalactikWars.Screens
 
             if (UseScrollingBackground)
             {
-                //the starfield samples with linear wrapping, so it loops
-                //seamlessly while it scrolls top -> down
+                //the starfield samples with linear wrapping; the level flies
+                //it from start to end once, so it stops at the last frame
                 spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque,
                     SamplerState.LinearWrap);
                 myBackground.Draw(spriteBatch);
@@ -1701,8 +1696,7 @@ namespace GalactikWars.Screens
 
                     Matrix enemyTransform = enemy.RotationMatrix
                         * Matrix.CreateTranslation(enemy.Position);
-                    DrawModel(enemy.Model, enemyTransform, enemy.Transforms,
-                        enemy.Tint);
+                    DrawModel(enemy.Model, enemyTransform, enemy.Transforms);
 
                     for (int i = 0; i < GameVariables.NumBullets; i++)
                     {
@@ -1726,8 +1720,7 @@ namespace GalactikWars.Screens
 
                 Matrix allyTransform = allyShip.RotationMatrix
                     * Matrix.CreateTranslation(allyShip.Position);
-                DrawModel(allyShip.Model, allyTransform, allyShip.Transforms,
-                    allyShip.Tint);
+                DrawModel(allyShip.Model, allyTransform, allyShip.Transforms);
 
                 for (int i = 0; i < GameVariables.NumBullets; i++)
                 {
@@ -1855,7 +1848,7 @@ namespace GalactikWars.Screens
         }
 
         public void DrawModel(Model model, Matrix modelTransform,
-            Matrix[] absoluteBoneTransforms, Vector3? ambientTint = null)
+            Matrix[] absoluteBoneTransforms)
         {
             //Draw the model, a model can have multiple meshes, so loop
             foreach (ModelMesh mesh in model.Meshes)
@@ -1864,11 +1857,9 @@ namespace GalactikWars.Screens
                 foreach (BasicEffect effect in mesh.Effects)
                 {
                     effect.EnableDefaultLighting();
-                    //brighter ambient light so the models are not so dark;
-                    //a tint (red enemies, blue allies) replaces the neutral
-                    //ambient color
-                    effect.AmbientLightColor = ambientTint
-                        ?? new Vector3(0.55f, 0.55f, 0.55f);
+                    //a neutral ambient light so the models are not so dark;
+                    //the p1/p2 textures already carry the team color
+                    effect.AmbientLightColor = new Vector3(0.55f, 0.55f, 0.55f);
                     effect.World = absoluteBoneTransforms[mesh.ParentBone.Index] * modelTransform;
                     effect.View = camera.View;
                     camera.SetProjection(GameVariables.CameraHeight * 100.0f);

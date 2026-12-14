@@ -155,6 +155,14 @@ the shields are gone, so are you — until you respawn.
 | `F11` | Toggle fullscreen |
 | `ESC` | Pause menu |
 
+### Menus
+
+| Input | Action |
+| ----- | ------ |
+| Up / Down | Change the highlighted entry |
+| Left / Right | Change the paint scheme on **Choose Your Ship** |
+| `R` | Tip the 3D ship previews over (45° per press) |
+
 ### Mouse
 
 | Input | Action |
@@ -316,23 +324,24 @@ upcoming phases are planned top-down.
 The classic-shooter level structure the 2008 reports already envisioned.
 Level 1 stays as it plays today — the free-roaming asteroid arena with
 enemy ships in the opposite colour and an ally in yours — while **Level 2
-becomes a Raptor-style scrolling shooter**: the starfield scrolls continuously
-and the action comes from the top. Planned movement for that level is
-`W`/`A`/`S`/`D` as up/left/down/right only (no rotation), with the enemies
-entering from above.
+becomes a Raptor-style scrolling shooter**: the starfield strip flies past
+from its start to its end and the action comes from the top. Planned movement
+for that level is `W`/`A`/`S`/`D` as up/left/down/right only (no rotation),
+with the enemies entering from above.
 
 * [x] Reaction-control jets — a left jet near the nose when pressing `A` and
   a right jet when pressing `D` (same green jet style as the main `W`/`S`
   exhaust), so rotation and braking read like real maneuvering in space
 * [x] Enemy ships and ally ships in single-player — enemy ships hunt the
   player with guns locked on (respawning over time), an ally escort flies
-  alongside, guards the player and engages enemies; both are drawn tinted
-  (the ally in the player's colour, enemies in the opposite colour) and the
-  atom bomb wipes the squadron. The three active enemies fly one of each
-  hull: Pencil, Wedge and Saucer
+  alongside, guards the player and engages enemies; each flies its team's
+  p1/p2 hull, so the texture itself shows the team colour, and the atom bomb
+  wipes the squadron. The three active enemies fly one of each hull: Pencil,
+  Wedge and Saucer
 * [x] Team colors — the paint scheme picked on the **Choose Your Ship** screen
-  decides the teams: the ally wears the player's colors and the enemies the
-  opposite color (`p1` hulls are blue, `p2` hulls are red)
+  decides the teams: the ally wears the player's colours and the enemies the
+  opposite (`p1` hulls are blue, `p2` hulls are red), with no extra tint on
+  top of the texture
 * [x] Ship-vs-ship shield collisions — while both shields hold, the hulls
   bounce apart and both shields drain; when one shield gives in, that ship
   blows up while the other (still shielded) survives
@@ -340,9 +349,10 @@ entering from above.
   on Single Player and lists the three hulls (Pencil, Wedge, Saucer). Up/down
   changes the hull and left/right flips the paint scheme between Blue and
   Red, so the menu stays at three entries. A rotating 3D preview shows the
-  actual model from the front and labels the team, so the pilot knows their
-  colour before launch; the pick replaces the old random hull and decides
-  which ships the ally and enemies fly
+  actual model from the front (press `R` to tip it over and inspect the top
+  and underside) and labels the team, so the pilot knows their colour before
+  launch; the pick replaces the old random hull and decides which ships the
+  ally and enemies fly
 * [x] Pick one ally escort, each with a different advantage — the
   **Choose Your Escort** screen follows the ship pick and offers five
   escorts, one per advantage: Guardian (+50 shield), Scout (+25% thrust),
@@ -351,23 +361,27 @@ entering from above.
   in the pilot's team colour. The pick is applied to the pilot's loadout at
   the start and on every respawn, the escort flies its own hull, and the HUD
   shows its name
-* [x] Correct ship textures — the FBX → `.x` converter copies the UVs
-  through unchanged. MonoGame imports `.x` through Assimp with
-  `PostProcessSteps.FlipUVs`, which already turns FBX/Maya's bottom-up UV
-  space into the top-down space the renderer samples; flipping again in the
-  converter cancelled that and left every hull atlas upside down (exhaust
-  strip on the nose, black gaps across the saucer)
+* [x] Correct ship textures — the FBX → `.x` converter flips V once (the hull
+  atlases are sampled with V growing down from the top row, the opposite of
+  the bottom-up UV space Maya wrote into the FBX; without the flip every hull
+  showed its atlas upside down) and keeps the source materials, so the
+  atlas-textured body, the flat-coloured cockpit and the flat-coloured engines
+  stay separate parts. The earlier converter merged them into a single atlas
+  material, which painted the cockpit and engines with whatever atlas art sat
+  under their unused UVs — the blue Pencil and Wedge showed it worst, because
+  their cockpit covers about 40% of the hull. The p1/p2 textures carry the team
+  colour themselves, so every ship is lit with one neutral ambient — a red hull
+  is no longer darkened by an extra red tint
 * [x] Level backdrops — level 1 (and the fallback levels) picks one of the
   four `Space_Background1-4` images at random per level, drawn stretched over
   the whole viewport with a subtle ship-following parallax
-* [x] A looping starfield background scrolling continuously top → down
-  (Raptor-style, the heart of the Level 2 gameplay) — `ScrollingBackground`
-  stretches the rotated `starfield` image (the 10000x4000 source turned 90°
-  and scaled to 1280x3200, so one screen shows a slice of a long strip) over
-  the viewport and samples it with linear wrapping while it scrolls, so it
-  loops seamlessly. The starfield takes over from level 2
-  (`GameVariables.FirstScrollingLevel`); the planned level 2 traverses the
-  strip once from start to end with the boss waiting at the end
+* [x] A scrolling starfield background (Raptor-style, the heart of Level 2) —
+  `ScrollingBackground` stretches the rotated `starfield` image (the
+  10000x4000 source turned 90° and scaled to 1280x3200, so one screen shows a
+  slice of a long strip) over the viewport and samples it with linear
+  wrapping. Level 2 onwards (`GameVariables.FirstScrollingLevel`) flies the
+  strip once from its start to its end and then holds on the last slice,
+  where the boss waits; the class can also loop forever for other callers
 * [ ] Waves of enemy ships and asteroids attacking together
 * [ ] One random bigger **Level Boss** per level with a movement/attack
   pattern to learn and avoid

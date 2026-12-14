@@ -43,19 +43,10 @@ namespace GalactikWars.Entities
 
         public string TeamName => IsBlueTeam ? "Blue" : "Red";
 
-        ///<summary>Ambient tint worn by allies (the same value gameplay uses).</summary>
-        public Vector3 TeamTint => IsBlueTeam ? BlueTeamTint : RedTeamTint;
-
-        ///<summary>Ambient tint worn by the ships fighting the pilot.</summary>
-        public Vector3 EnemyTeamTint => IsBlueTeam ? RedTeamTint : BlueTeamTint;
-
         ///<summary>A bright version of the team color that reads well as text.</summary>
         public Color TeamLabelColor => IsBlueTeam
             ? new Color((byte)110, (byte)170, (byte)255)
             : new Color((byte)255, (byte)110, (byte)110);
-
-        public static readonly Vector3 BlueTeamTint = new(0.15f, 0.30f, 0.70f);
-        public static readonly Vector3 RedTeamTint = new(0.70f, 0.12f, 0.12f);
 
         ///<summary>How many hulls the selection screen offers.</summary>
         public static int HullCount => HullNames.Length;
