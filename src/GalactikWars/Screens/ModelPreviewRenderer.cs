@@ -12,7 +12,6 @@
 #endregion
 
 #region Using Statements
-using GalactikWars.Entities;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
