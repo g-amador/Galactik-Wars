@@ -317,6 +317,22 @@ How the game plays today — keep these in sync when touching gameplay code:
   timed respawn are skipped on Raptor levels. The level ends when
   `myBackground.IsComplete`, every wave has spawned and the field is clear;
   the boss will later replace that ending.
+- **Planned enemy & escort behaviour (to do later, not implemented yet)**:
+  enemies should traverse the map top to bottom as in Raptor, each ship
+  with its own movement and attack style per level. Level 1: Pencil makes
+  fast jousting runs through the pilot and turns for another pass, Wedge
+  orbit-strafes at standoff range in a dogfight spiral, and Saucer keeps
+  its distance to snipe from long range near the edge of the asteroid
+  field. Level 2 UFO (Saucer):
+  irregular dancing diagonals up/down/forward, firing forward even when the
+  pilot is not in front. Level 2 Pencil (the rocket-firing ship): straight
+  top-to-bottom run with a three-shot volley from each side (two diagonals
+  and a middle vertical); "rockets" are the pilot's projectiles, not an
+  enemy name.
+  Level 2 Wedge: left-right descent firing forward from time to time. The
+  escort should also become more independent — flying further from the
+  pilot, engaging on its own and returning to cover — instead of hugging
+  its formation slot.
 - **Rocket orientation**: the shared `Rocket` keeps the hull convention that
   the nose is `Matrix.Backward`, so its `Update` derives the model angle with
   `atan2(direction.X, -direction.Y)`. (The earlier `atan2(-direction.X,

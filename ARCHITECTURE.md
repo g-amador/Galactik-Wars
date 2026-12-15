@@ -134,6 +134,17 @@ The ally escort's flight and gunnery come from its `EscortProfile.Ally`
 and speed scale. `AllyFormationTarget` and `ChooseAllyTarget` in
 `GameplayScreenSinglePlayer` turn those into motion and fire.
 
+Planned for a later pass (not implemented yet): top-to-bottom Raptor-style
+traversal for every enemy with a per-level movement and attack pattern
+(UFO/Saucer dancing diagonals firing forward regardless of alignment,
+Pencil (rocket-firing ship) straight descent with a three-shot
+diagonal/vertical volley (rockets are the pilot's projectiles),
+Wedge left-right descent firing occasionally; level 1 has the Pencil
+jousting through the pilot, the Wedge orbit-strafing in a dogfight spiral
+and the Saucer sniping from long range near the asteroid field edge), and
+a more independent escort that roams further from the pilot and engages on
+its own.
+
 ### 2.6 Audio — `Handlers/SoundHandler.cs`
 
 The original game used **XACT** (`Content/Audio/GalactikWars.xap`, cues such

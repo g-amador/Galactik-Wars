@@ -418,6 +418,25 @@ level ending are the remaining pieces.
 
 ### 🔮 Phase 4 — Backlog
 
+* [ ] Enemy movement and attack patterns from the Raptor blueprint (to do
+  later) — enemies traverse the map top to bottom like in Raptor, and each
+  ship has its own movement and attack behaviour per level:
+  * Level 1: Pencil makes fast jousting runs straight through the pilot
+    and turns for another pass, Wedge orbit-strafes at standoff range in a
+    dogfight spiral, and Saucer keeps its distance to snipe from long
+    range near the edge of the asteroid field
+  * Level 2 UFO (Saucer): irregular "dancing" UFO movement — diagonals up,
+    down and forward — and it fires forward even when the pilot is not in
+    front of it
+  * Level 2 Pencil (rocket-firing ship): moves straight from top to bottom,
+    firing a three-shot volley from each side — two diagonals (up/down)
+    and the middle vertical. ("Rockets" in this plan are the projectiles
+    the pilot fires, not an enemy name)
+  * Level 2 Wedge: moves left and right while descending, firing forward
+    from time to time
+* [ ] Escort independence — the wingman should fly more independently and
+  not stay so close to the pilot: roam further out, engage on its own
+  initiative and come back to cover
 * [ ] Single configuration file — move all tunables (volumes, key bindings, ship/rocket/asteroid stats, zoom limits, enemy waves...) into one `config.json`, loaded at startup with `System.Text.Json` (built into .NET 10 — the standard choice for game settings; more portable than a legacy `.ini`, and a `.cs` file is compiled code, not data)
 * [ ] Background texture review — the level 1 backdrops now use
   `Space_Background1-4` and level 2 uses the rotated `starfield`, but they
