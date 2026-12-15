@@ -193,11 +193,22 @@ How the game plays today — keep these in sync when touching gameplay code:
   Destroyed enemies respawn after `EnemySpawnSeconds` while the count is
   below `NumEnemyShips`; `ChooseEnemyHull` picks the hull that is least
   common in the squadron, so the three active enemies fly one Pencil, one
-  Wedge and one Saucer. The ally escort (the chosen escort's hull) flies
-  with the pilot: it moves toward the player until `AllyStandoff` (emitting
-  the same twin frontal bursts while thrusting), aims at the nearest active
-  enemy and fires; it respawns 3 s after falling (only while the player
-  lives). Hits:
+  Wedge and one Saucer. On Raptor levels each wave hull flies its own
+  movement pattern (`EnemyShip.Pattern`, `EnemyShip.PatternForHull`):
+  Pencil = `Dive` (straight fall with drift toward the pilot),
+  Wedge = `Weave` (sine sweep paced by `WaveWeaveFrequency` and
+  `WaveWeaveAmplitude` while descending), Saucer = `Swoop` (drops to
+  `WaveSwoopHoldY`, strafes for `WaveSwoopHoldSeconds` then dives out);
+  all three keep turning their nose onto the pilot and firing. The ally
+  escort (the chosen escort's hull) flies the formation and gunnery style
+  of its `EscortProfile.Ally` (`AllyBehavior`): `WingLeft`/`WingRight`
+  hold a slot beside the pilot, `WeaveAhead` sweeps a sine ahead,
+  `Orbit` circles the pilot and `Trail` hangs behind; targeting is
+  `NearestToAlly`, `NearestToPlayer` or `Farthest`, with per-escort fire
+  interval, range and speed scale (`AllyFormationTarget`,
+  `ChooseAllyTarget`). While thrusting it emits the same twin frontal
+  bursts as the player, and it respawns 3 s after falling (only while the
+  player lives). Hits:
   bullets −10 shield, rockets destroy outright (`CheckForBulletEnemyShip`,
   `CheckForRocketEnemyShip`, `CheckForAllyBulletEnemyShip` — ally kills
   credit the player's score —, `CheckForEnemyBulletShip`,
@@ -246,7 +257,14 @@ How the game plays today — keep these in sync when touching gameplay code:
   both in the pilot's team colour (the texture supplies it); the escort's
   hull is `EscortProfile.AllyModelName` swapped into the pilot's team family
   with `ShipProfile.ForTeam`, and the HUD draws `Escort: <name>`. `EscortProfile.
-  Standard` is the fallback loadout when no escort is picked.
+  Standard` is the fallback loadout when no escort is picked. Each profile
+  also carries an `AllyBehavior` that gives the escort its own flying
+  pattern and gunnery habit: Guardian holds the left wing and targets
+  whoever is nearest the pilot; Scout sweeps wide ahead and fires quickly;
+  Rocketeer trails behind and snipes the farthest target in long range;
+  Bombardier orbits the pilot and targets the pilot's nearest threat;
+  Gunner holds the right wing and fires fastest. `Standard` uses the right
+  wing with nearest-to-ally targeting.
 - **Death flow (single-player)**: no manual respawn key. When the ship dies
   with lives left, a 1 s `respawnTimer` calls `WarpToCenter()` with the
   `hyperspace_activate` cue. With zero lives, a 4 s `gameOverTimer` returns
@@ -271,12 +289,39 @@ How the game plays today — keep these in sync when touching gameplay code:
   scaled to 1280x3200, so a 720p screen shows one slice of a long vertical
   strip instead of squashing the whole panorama. `ScrollingBackground` with
   `traverseOnce` flies that strip from start to end and stops there;
-  `ResetTraversal` restarts it for the next level.
-- **Level 2 movement (planned, not implemented yet)**: when the level/boss
-  work lands, level 2 becomes a fixed-screen vertical shooter — `W`/`A`/`S`/`D`
-  move up/left/down/right only (no rotation, no thrust-along-facing) and the
-  enemies enter from the top of the screen. Level 1 keeps the current
-  free-roaming controls.
+  `ResetTraversal` restarts it for the next level. `ScrollSpeed` is
+  80 px/s (slower than the original 120) so the Raptor level reads at a
+  statelier pace; the wave triggers are fractions of `Progress`, so this
+  also lengthens the level.
+- **Level 2+ movement (Raptor levels)**: `IsRaptorLevel` on
+  `GameplayScreenSinglePlayer` is `UseScrollingBackground` (level >=
+  `FirstScrollingLevel`). On those levels `HandleRaptorMovement` reads
+  `W`/`A`/`S`/`D` as up/left/down/right only and feeds one normalized strafe
+  vector into `Ship.Update`, so diagonals are not faster and `A`/`D` never
+  rotate the hull. The ship is set to `Rotation = Pi`, so its nose
+  (`RotationMatrix.Backward`) points up-screen and its bullets and rockets
+  fly up-screen. `Ship.WrapEdges` is false and `ClampRaptorPlayer` keeps the
+  hull inside `RaptorLimitX`/`RaptorLimitY` fractions of the playfield. Level 1
+  keeps the free-roaming rotate-and-thrust controls.
+- **Level 2+ waves (phase 3)**: `Entities/WaveDirector` scripts five waves per
+  level (each level above the first scrolling one adds an enemy and an
+  asteroid to every wave). A wave starts once the starfield
+  `ScrollingBackground.Progress` passes its trigger and the previous wave has
+  cleared, then releases its units on per-unit delays. The screen spawns
+  enemies above the top edge with `IsWaveEnemy = true`: they dive at
+  `WaveEnemyFallSpeed`, slide toward the pilot's column at up to
+  `WaveEnemyMaxDrift`, fire with the normal lock-on, and retire below the
+  bottom. Wave asteroids set `Asteroid.isWave = true`, so `Asteroid.Update`
+  skips the playfield wrap and deactivates them below the bottom (split
+  fragments fall the same way). The initial free-roaming squadron and its
+  timed respawn are skipped on Raptor levels. The level ends when
+  `myBackground.IsComplete`, every wave has spawned and the field is clear;
+  the boss will later replace that ending.
+- **Rocket orientation**: the shared `Rocket` keeps the hull convention that
+  the nose is `Matrix.Backward`, so its `Update` derives the model angle with
+  `atan2(direction.X, -direction.Y)`. (The earlier `atan2(-direction.X,
+  direction.Y)` pointed the nose against the flight path, so rockets appeared
+  to fly tail-first.)
 - **Background textures (review planned)**: the space backdrops are now the
   `Space_Background1-4` images plus the rotated `starfield`; a later pass
   should re-author them as one consistent set — seamless tiles for the

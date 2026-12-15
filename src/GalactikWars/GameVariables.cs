@@ -75,9 +75,34 @@ namespace GalactikWars
         public const float EnemyFireRange = 30000.0f;
         public const int EnemyShipBonus = 500;
         public const int NumAllyShips = 1;
-        public const float AllyThrust = 200.0f;
+        //matched to the pilot's base thrust per frame so the escort can hold
+        //its formation slot while the pilot strafes at full speed
+        public const float AllyThrust = 360.0f;
         public const float AllyStandoff = 4500.0f;     //escort distance from the player
         public const float AllyFireRange = 35000.0f;
+
+        //level 2+ Raptor-style wave levels (phase 3): the pilot strafes and
+        //the waves dive in from above while the starfield plays out
+        public const float RaptorThrust = 6.0f;            //strafe acceleration per frame
+        public const float RaptorLimitX = 0.92f;           //fraction of PlayfieldSizeX
+        public const float RaptorLimitY = 0.80f;           //fraction of PlayfieldSizeY
+        public const float RaptorStartY = -0.45f;          //entry position, fraction of PlayfieldSizeY
+        public const float WaveSpawnMargin = 1500.0f;      //how far above the top edge units appear
+        public const float WaveEnemyFallSpeed = 80.0f;     //dive speed (units per frame)
+        public const float WaveEnemyDrift = 0.02f;         //how strongly a diver tracks the pilot
+        public const float WaveEnemyMaxDrift = 16.0f;      //cap on that tracking speed
+
+        //per-hull wave manoeuvres (units per frame / radians per second):
+        //the Wedge weaves, the Saucer swoops in and strafes before diving
+        public const float WaveWeaveFrequency = 3.0f;
+        public const float WaveWeaveAmplitude = 22.0f;
+        public const float WaveSwoopHoldY = 0.30f;         //fraction of PlayfieldSizeY
+        public const float WaveSwoopHoldSeconds = 2.2f;    //sweep time before the final dive
+        public const float WaveSwoopDiveSpeed = 120.0f;
+        public const float WaveSwoopSweepSpeed = 14.0f;
+
+        public const float WaveAsteroidMinSpeed = 800.0f;
+        public const float WaveAsteroidMaxSpeed = 1100.0f;
 
         //ship-vs-ship shield collisions (phase 3): while both shields hold
         //the hulls bounce apart and drain power; when one shield gives in,

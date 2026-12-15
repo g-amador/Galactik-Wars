@@ -34,9 +34,9 @@ namespace GalactikWars.Entities
 
             //keep the nose pointing along the flight direction: the model
             //faces its matrix-backward direction (same convention as the
-            //ship), so angle = atan2(-dirX, dirY) makes the nose track
+            //ship), so angle = atan2(dirX, -dirY) makes the nose track
             //direction — including while homing in on a target
-            float angle = (float)Math.Atan2(-direction.X, direction.Y);
+            float angle = (float)Math.Atan2(direction.X, -direction.Y);
             rotation = Matrix.CreateRotationX(MathHelper.PiOver2)
                 * Matrix.CreateRotationZ(angle);
 

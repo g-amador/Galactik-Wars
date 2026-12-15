@@ -22,7 +22,7 @@ in porting it from XNA Game Studio 2.0 (2008) to MonoGame 3.8.6.1 on .NET 10.
 │      │              └── MessageDisplayComponent (on-screen messages)             │
 │      ├── Handlers/    SoundHandler, CollisionsHandler                            │
 │      ├── Entities/   Ship, Asteroid, Bullet, Rocket, Player, CCamera,            │
-│      │               ScrollingBackground                                        │
+│      │               ScrollingBackground, EnemyShip, WaveDirector               │
 │      ├── Particles/   Particle, ParticleSystem                                   │
 │      └── Net/  GalactikWars.Net (LAN networking library, UDP)                   │
 │                                                                 │
@@ -113,6 +113,26 @@ wrapping, stopping on the last slice where the boss waits (the gameplay
 screen draws it with `SamplerState.LinearWrap`). Level 1 instead picks one of
 `textures/Space_Background1-4` at random per level and draws it with a
 parallax shift.
+
+`Entities/WaveDirector` turns level 2+ into a scrolling shooter: it holds the
+five scripted waves for a level, starts each one when the starfield
+`Progress` passes its trigger and the previous wave has cleared, and releases
+the scheduled enemy ships and asteroids on per-unit delays through a
+`WaveSpawn` callback. `GameplayScreenSinglePlayer` owns the actual units:
+wave enemies (`EnemyShip.IsWaveEnemy`) enter from above and retire below the
+bottom, wave asteroids (`Asteroid.isWave`) fall past instead of wrapping, and
+the level closes once the starfield is complete and the last wave is clear.
+Every enemy hull flies its own movement pattern (`EnemyShip.Pattern`):
+Pencil dives, Wedge weaves a sine and Saucer swoops to a hold line, strafes
+and then dives out. The future level boss is planned as a larger version of
+one of those enemy ships.
+
+The ally escort's flight and gunnery come from its `EscortProfile.Ally`
+(`AllyBehavior` in `Entities/EscortProfile.cs`): a formation pattern
+(WingLeft/WingRight/WeaveAhead/Orbit/Trail), a targeting habit
+(NearestToAlly/NearestToPlayer/Farthest), and its own fire interval, range
+and speed scale. `AllyFormationTarget` and `ChooseAllyTarget` in
+`GameplayScreenSinglePlayer` turn those into motion and fire.
 
 ### 2.6 Audio — `Handlers/SoundHandler.cs`
 

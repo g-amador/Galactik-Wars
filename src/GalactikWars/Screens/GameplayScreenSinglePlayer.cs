@@ -53,6 +53,9 @@ namespace GalactikWars.Screens
         //Visual components
         private ScrollingBackground myBackground;
 
+        //scripted waves for the Raptor-style levels (level 2+, phase 3)
+        private WaveDirector waveDirector = null;
+
         //level 1 picks one of the static space backdrops at random; the
         //scrolling starfield replaces them from level 2 onwards
         private const int SpaceBackgroundCount = 4;
@@ -100,6 +103,8 @@ namespace GalactikWars.Screens
         private Matrix[] allyShipTransforms = null;
         private float enemyRespawnTimer = 0.0f;
         private float allyRespawnTimer = 0.0f;
+        //drives the escort's formation sweep/orbit
+        private float allyPatternTime = 0.0f;
 
         private Vector2 scorePosition = new(60, 110);
         private Vector2 shieldPosition = new(60, 90);
@@ -110,6 +115,7 @@ namespace GalactikWars.Screens
         private Vector2 remainingRocketsPosition = new(60, 130);
         private Vector2 enemiesPosition = new(60, 150);
         private Vector2 escortPosition = new(60, 170);
+        private Vector2 wavePosition = new(60, 190);
 
         private readonly Random random = new();
 
@@ -130,6 +136,12 @@ namespace GalactikWars.Screens
         private bool UseScrollingBackground =>
             GameVariables.ScrollingBackgroundIsActive
             && GameVariables.CurrentLevel >= GameVariables.FirstScrollingLevel;
+
+        ///<summary>
+        ///Level 2+ is the Raptor-style level: fixed screen, strafing
+        ///controls and waves diving in from above.
+        ///</summary>
+        private bool IsRaptorLevel => UseScrollingBackground;
 
         #endregion
 
@@ -252,10 +264,14 @@ namespace GalactikWars.Screens
                 ShipProfile.ForTeam(escort.AllyModelName, shipProfile.IsBlueTeam));
             allyShipTransforms = SetupEffectDefaults(allyShipModel);
 
-            //the starting enemy squadron and the ally escort
-            for (int i = 0; i < GameVariables.NumEnemyShips; i++)
+            //the starting enemy squadron and the ally escort; level 2+ sends
+            //its ships in through the WaveDirector instead
+            if (!IsRaptorLevel)
             {
-                SpawnEnemyShip();
+                for (int i = 0; i < GameVariables.NumEnemyShips; i++)
+                {
+                    SpawnEnemyShip();
+                }
             }
 
             SpawnAllyShip();
@@ -336,6 +352,16 @@ namespace GalactikWars.Screens
                 myBackground.ResetTraversal();
             }
 
+            //level 2+ replaces the free-roaming asteroid field with scripted
+            //waves diving in from above
+            if (IsRaptorLevel)
+            {
+                ResetRaptorLevel();
+                return;
+            }
+
+            waveDirector = null;
+
             for (int i = 0; i < GameVariables.NumAsteroids2; i++)
             {
                 double angle = random.NextDouble() * 2 * Math.PI;
@@ -358,6 +384,7 @@ namespace GalactikWars.Screens
                        (float)random.NextDouble() * GameVariables.AsteroidMaxSpeed +
                        asteroidSpeed;
                     asteroid1List[i].isActive = true;
+                    asteroid1List[i].isWave = false;
                 }
 
                 if (random.Next(2) == 0)
@@ -376,7 +403,195 @@ namespace GalactikWars.Screens
                    (float)random.NextDouble() * GameVariables.AsteroidMaxSpeed +
                    asteroidSpeed;
                 asteroid2List[i].isActive = true;
+                asteroid2List[i].isWave = false;
             }
+        }
+
+        ///<summary>
+        ///Clears the free-roaming field and starts a fresh wave script, with
+        ///the pilot in the lower third of the screen facing the incoming
+        ///waves.
+        ///</summary>
+        private void ResetRaptorLevel()
+        {
+            for (int i = 0; i < asteroid1List.Length; i++)
+            {
+                asteroid1List[i].isActive = false;
+                asteroid1List[i].isWave = false;
+            }
+
+            for (int i = 0; i < asteroid2List.Length; i++)
+            {
+                asteroid2List[i].isActive = false;
+                asteroid2List[i].isWave = false;
+            }
+
+            activeAsteroids = 0;
+            enemyShips.Clear();
+            enemyRespawnTimer = 0.0f;
+
+            waveDirector = new WaveDirector(GameVariables.CurrentLevel);
+
+            p.ship.Velocity = Vector3.Zero;
+            p.ship.Rotation = MathHelper.Pi;
+            p.ship.WrapEdges = false;
+            p.ship.Position = new Vector3(0.0f,
+                GameVariables.PlayfieldSizeY * GameVariables.RaptorStartY,
+                0.0f);
+        }
+
+        ///<summary>
+        ///Creates one wave unit. The director schedules them; the screen owns
+        ///the actual models and asteroid slots.
+        ///</summary>
+        private void SpawnWaveUnit(WaveSpawn spawn)
+        {
+            switch (spawn.Kind)
+            {
+                case WaveSpawnKind.EnemyShip:
+                    SpawnWaveEnemy(spawn.HullIndex, spawn.OffsetX);
+                    break;
+
+                case WaveSpawnKind.LargeAsteroid:
+                    SpawnWaveAsteroid(asteroid1List, spawn.OffsetX);
+                    break;
+
+                case WaveSpawnKind.SmallAsteroid:
+                    SpawnWaveAsteroid(asteroid2List, spawn.OffsetX);
+                    break;
+            }
+        }
+
+        ///<summary>
+        ///Spawns a wave enemy at the top edge, nose down towards the pilot.
+        ///</summary>
+        private void SpawnWaveEnemy(int hullIndex, float offsetX)
+        {
+            int hull = Math.Clamp(hullIndex, 0, enemyShipModels.Length - 1);
+            Model model = enemyShipModels[hull];
+
+            EnemyShip enemy = new()
+            {
+                IsAlly = false,
+                IsActive = true,
+                IsWaveEnemy = true,
+                //each hull flies its signature manoeuvre (dive/weave/swoop)
+                Pattern = EnemyShip.PatternForHull(hull),
+                Model = model,
+                Transforms = enemyShipTransforms[hull],
+                Shield = GameVariables.Shield,
+                //stagger the opening shots between ships
+                fireTimer = 1.2f + (float)random.NextDouble(),
+                Position = new Vector3(
+                    offsetX * GameVariables.PlayfieldSizeX * 0.85f,
+                    GameVariables.PlayfieldSizeY + GameVariables.WaveSpawnMargin,
+                    0.0f),
+                Rotation = 0.0f,
+                Velocity = new Vector3(0.0f,
+                    -GameVariables.WaveEnemyFallSpeed, 0.0f),
+                Radius = model.Meshes[0].BoundingSphere.Radius
+                    * GameVariables.shipBoundingSphereScale * 2
+            };
+
+            enemyShips.Add(enemy);
+        }
+
+        ///<summary>
+        ///Spawns a wave asteroid at the top edge, drifting down the screen.
+        ///</summary>
+        private void SpawnWaveAsteroid(Asteroid[] list, float offsetX)
+        {
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (list[i].isActive)
+                {
+                    continue;
+                }
+
+                float angle = (float)(random.NextDouble() * 0.5 - 0.25);
+
+                list[i].position = new Vector3(
+                    offsetX * GameVariables.PlayfieldSizeX * 0.85f,
+                    GameVariables.PlayfieldSizeY + GameVariables.WaveSpawnMargin,
+                    0.0f);
+                list[i].direction = new Vector3((float)Math.Sin(angle),
+                    -(float)Math.Cos(angle), 0.0f);
+                list[i].speed = GameVariables.WaveAsteroidMinSpeed +
+                    (float)random.NextDouble() * GameVariables.WaveAsteroidMaxSpeed;
+                list[i].isActive = true;
+                list[i].isWave = true;
+
+                activeAsteroids += 1;
+                return;
+            }
+        }
+
+        ///<summary>
+        ///Runs the wave script and closes the level once the starfield has
+        ///played out and the last wave is gone. (The level boss will take
+        ///that ending once it lands.)
+        ///</summary>
+        private void UpdateWaveDirector(float delta)
+        {
+            if (!IsRaptorLevel || waveDirector == null || myBackground == null)
+            {
+                return;
+            }
+
+            bool fieldClear = CountActiveEnemies() == 0 && activeAsteroids == 0;
+
+            waveDirector.Update(delta, myBackground.Progress, fieldClear,
+                SpawnWaveUnit);
+
+            if (myBackground.IsComplete && waveDirector.AllWavesSpawned
+                && CountActiveEnemies() == 0 && activeAsteroids == 0)
+            {
+                asteroidSpeed += GameVariables.AsteroidSpeedIncrement;
+                ResetAsteroids();
+            }
+        }
+
+        ///<summary>
+        ///Keeps the pilot on the fixed level 2+ screen instead of letting the
+        ///hull wrap around the free-roaming playfield.
+        ///</summary>
+        private void ClampRaptorPlayer()
+        {
+            float limitX = GameVariables.PlayfieldSizeX
+                * GameVariables.RaptorLimitX;
+            float limitY = GameVariables.PlayfieldSizeY
+                * GameVariables.RaptorLimitY;
+
+            float x = MathHelper.Clamp(p.ship.Position.X, -limitX, limitX);
+            float y = MathHelper.Clamp(p.ship.Position.Y, -limitY, limitY);
+
+            if (x != p.ship.Position.X)
+            {
+                p.ship.Velocity.X = 0.0f;
+            }
+
+            if (y != p.ship.Position.Y)
+            {
+                p.ship.Velocity.Y = 0.0f;
+            }
+
+            p.ship.Position = new Vector3(x, y, 0.0f);
+        }
+
+        ///<summary>Counts the active enemy squadron (the ally is not one).</summary>
+        private int CountActiveEnemies()
+        {
+            int count = 0;
+
+            foreach (EnemyShip enemy in enemyShips)
+            {
+                if (enemy.IsActive && !enemy.IsAlly)
+                {
+                    count += 1;
+                }
+            }
+
+            return count;
         }
 
         private void shipRadius(Player p, float factor)
@@ -484,7 +699,8 @@ namespace GalactikWars.Screens
             allyShip.Radius = allyShipModel.Meshes[0].BoundingSphere.Radius
                 * GameVariables.shipBoundingSphereScale * 2;
             allyShip.Velocity = Vector3.Zero;
-            allyShip.Position = p.ship.Position + new Vector3(3000.0f, -3000.0f, 0.0f);
+            allyPatternTime = 0.0f;
+            allyShip.Position = AllyFormationTarget();
             allyShip.Rotation = p.ship.Rotation;
 
             allyRespawnTimer = 0.0f;
@@ -503,6 +719,14 @@ namespace GalactikWars.Screens
             {
                 if (!enemy.IsActive || enemy.IsAlly)
                 {
+                    continue;
+                }
+
+                //wave ships dive from above instead of chasing around the
+                //free-roaming arena
+                if (IsRaptorLevel && enemy.IsWaveEnemy)
+                {
+                    SteerRaptorEnemy(enemy, delta);
                     continue;
                 }
 
@@ -558,16 +782,21 @@ namespace GalactikWars.Screens
                 }
             }
 
-            //the ally escorts: it flies with the player, guns on enemies
+            //the ally escorts: each escort flies its own formation slot and
+            //works its guns its own way (phase 3 escort behaviour)
             if (allyShip.IsActive)
             {
-                Vector3 toPlayer = p.ship.Position - allyShip.Position;
-                float distance = toPlayer.Length();
+                allyPatternTime += delta;
 
-                if (p.ship.IsActive && distance > GameVariables.AllyStandoff)
+                Vector3 formation = AllyFormationTarget();
+                Vector3 toSlot = formation - allyShip.Position;
+
+                if (p.ship.IsActive
+                    && toSlot.LengthSquared() > 500.0f * 500.0f)
                 {
-                    allyShip.Velocity += Vector3.Normalize(toPlayer)
-                        * GameVariables.AllyThrust * delta;
+                    allyShip.Velocity += Vector3.Normalize(toSlot)
+                        * GameVariables.AllyThrust
+                        * escort.Ally.SpeedScale * delta;
 
                     //the escort gets the same twin frontal bursts as the
                     //player's ship while it thrusts
@@ -575,30 +804,20 @@ namespace GalactikWars.Screens
                         allyShip.RotationMatrix,
                         allyShip.Model.Meshes[0].BoundingSphere.Radius);
                 }
-
-                //aim at the nearest active enemy and fire when aligned
-                float bestDistanceSq = GameVariables.AllyFireRange
-                    * GameVariables.AllyFireRange;
-                EnemyShip bestTarget = null;
-
-                foreach (EnemyShip enemy in enemyShips)
+                else
                 {
-                    if (enemy.IsActive && !enemy.IsAlly)
-                    {
-                        float distanceSq = Vector3.DistanceSquared(
-                            allyShip.Position, enemy.Position);
-
-                        if (distanceSq < bestDistanceSq)
-                        {
-                            bestDistanceSq = distanceSq;
-                            bestTarget = enemy;
-                        }
-                    }
+                    //settle into the slot instead of overshooting it
+                    allyShip.Velocity *= 0.94f;
                 }
 
+                EnemyShip bestTarget = ChooseAllyTarget();
+
+                //no target: look where the pilot is heading and hold fire
+                Vector3 forward = new((float)Math.Sin(p.ship.Rotation),
+                    -(float)Math.Cos(p.ship.Rotation), 0.0f);
                 Vector3 aimTarget = (bestTarget != null)
                     ? bestTarget.Position
-                    : p.ship.Position;
+                    : p.ship.Position + forward * 10000.0f;
 
                 Vector3 toAim = aimTarget - allyShip.Position;
 
@@ -629,10 +848,208 @@ namespace GalactikWars.Screens
                             soundHandler.PlayCue("tx0_fire1");
                         }
 
-                        allyShip.fireTimer = 0.8f + (float)random.NextDouble();
+                        allyShip.fireTimer = escort.Ally.FireInterval
+                            * (0.9f + (float)random.NextDouble() * 0.2f);
                     }
                 }
             }
+        }
+
+        ///<summary>
+        ///Steers a level 2+ wave ship. Every hull flies its own manoeuvre
+        ///(dive, weave or swoop), keeps its guns locked on the pilot, and
+        ///leaves through the bottom of the screen (the caller retires it),
+        ///so the waves always clear.
+        ///</summary>
+        private void SteerRaptorEnemy(EnemyShip enemy, float delta)
+        {
+            enemy.PatternTime += delta;
+
+            //slide across the screen to line up with the pilot
+            float drift = MathHelper.Clamp(
+                (p.ship.Position.X - enemy.Position.X)
+                    * GameVariables.WaveEnemyDrift,
+                -GameVariables.WaveEnemyMaxDrift,
+                GameVariables.WaveEnemyMaxDrift);
+
+            float fallSpeed = -GameVariables.WaveEnemyFallSpeed;
+            float sideSpeed = drift;
+
+            switch (enemy.Pattern)
+            {
+                case EnemyPattern.Weave:
+                    //the Wedge sweeps from side to side as it descends
+                    sideSpeed = (float)Math.Sin(enemy.PatternTime
+                        * GameVariables.WaveWeaveFrequency)
+                        * GameVariables.WaveWeaveAmplitude
+                        + drift * 0.4f;
+                    fallSpeed *= 0.85f;
+                    break;
+
+                case EnemyPattern.Swoop:
+                    //the Saucer drops to a hold line on the upper screen,
+                    //strafes across the pilot's column, then dives out
+                    float holdY = GameVariables.PlayfieldSizeY
+                        * GameVariables.WaveSwoopHoldY;
+
+                    if (!enemy.PatternHolding
+                        && enemy.Position.Y <= holdY)
+                    {
+                        enemy.PatternHolding = true;
+                        enemy.PatternTime = 0.0f;   //start the sweep clock
+                    }
+
+                    if (enemy.PatternHolding
+                        && enemy.PatternTime
+                            < GameVariables.WaveSwoopHoldSeconds)
+                    {
+                        fallSpeed = 0.0f;
+                        sideSpeed = MathHelper.Clamp(
+                            (p.ship.Position.X - enemy.Position.X) * 0.05f,
+                            -GameVariables.WaveSwoopSweepSpeed,
+                            GameVariables.WaveSwoopSweepSpeed);
+                    }
+                    else
+                    {
+                        fallSpeed = -GameVariables.WaveSwoopDiveSpeed;
+                    }
+
+                    break;
+            }
+
+            if (p.ship.IsActive)
+            {
+                Vector3 toPlayer = p.ship.Position - enemy.Position;
+                float distance = toPlayer.Length();
+
+                if (distance > 0.001f)
+                {
+                    float desired = (float)Math.Atan2(toPlayer.X, -toPlayer.Y);
+                    float diff = desired - enemy.Rotation;
+
+                    while (diff > MathHelper.Pi)
+                    {
+                        diff -= MathHelper.TwoPi;
+                    }
+
+                    while (diff < -MathHelper.Pi)
+                    {
+                        diff += MathHelper.TwoPi;
+                    }
+
+                    enemy.Rotation += MathHelper.Clamp(diff,
+                        -GameVariables.EnemyTurnRate * delta,
+                        GameVariables.EnemyTurnRate * delta);
+
+                    if (enemy.fireTimer <= 0.0f && Math.Abs(diff) < 0.35f
+                        && distance < GameVariables.EnemyFireRange)
+                    {
+                        if (enemy.ShootBullet())
+                        {
+                            soundHandler.PlayCue("tx0_fire1");
+                        }
+
+                        enemy.fireTimer = 0.9f + (float)random.NextDouble();
+                    }
+                }
+            }
+
+            //a wave ship always keeps moving, even while the pilot is down
+            enemy.Velocity = new Vector3(sideSpeed, fallSpeed, 0.0f);
+        }
+
+        ///<summary>
+        ///The world position an escort wants to hold: a formation slot built
+        ///from the pilot's heading and the escort's flight pattern.
+        ///</summary>
+        private Vector3 AllyFormationTarget()
+        {
+            float lateral;
+            float ahead;
+
+            switch (escort.Ally.Pattern)
+            {
+                case AllyFlightPattern.WingLeft:
+                    lateral = -1.0f;
+                    ahead = 0.0f;
+                    break;
+
+                case AllyFlightPattern.WingRight:
+                    lateral = 1.0f;
+                    ahead = 0.0f;
+                    break;
+
+                case AllyFlightPattern.WeaveAhead:
+                    lateral = (float)Math.Sin(allyPatternTime * 1.6f) * 1.1f;
+                    ahead = 0.55f;
+                    break;
+
+                case AllyFlightPattern.Orbit:
+                    lateral = (float)Math.Cos(allyPatternTime * 1.2f);
+                    ahead = (float)Math.Sin(allyPatternTime * 1.2f) * 0.6f;
+                    break;
+
+                default:    //Trail
+                    lateral = 0.0f;
+                    ahead = -1.0f;
+                    break;
+            }
+
+            //the pilot's nose and starboard wing, in world space
+            Vector3 forward = new((float)Math.Sin(p.ship.Rotation),
+                -(float)Math.Cos(p.ship.Rotation), 0.0f);
+            Vector3 right = new((float)Math.Cos(p.ship.Rotation),
+                (float)Math.Sin(p.ship.Rotation), 0.0f);
+
+            float standoff = GameVariables.AllyStandoff;
+
+            return p.ship.Position + right * (lateral * standoff)
+                + forward * (ahead * standoff);
+        }
+
+        ///<summary>
+        ///Picks the enemy this escort wants to shoot, following its own
+        ///targeting habit and its own engagement range.
+        ///</summary>
+        private EnemyShip ChooseAllyTarget()
+        {
+            float rangeSq = escort.Ally.FireRange * escort.Ally.FireRange;
+            bool farthest = escort.Ally.Targeting == AllyTargeting.Farthest;
+
+            //"defend the pilot" sorts by distance to the pilot, the other
+            //habits sort by distance to the escort itself
+            Vector3 origin = (escort.Ally.Targeting
+                == AllyTargeting.NearestToPlayer)
+                ? p.ship.Position
+                : allyShip.Position;
+
+            EnemyShip bestTarget = null;
+            float bestDistanceSq = farthest ? -1.0f : rangeSq;
+
+            foreach (EnemyShip enemy in enemyShips)
+            {
+                if (!enemy.IsActive || enemy.IsAlly)
+                {
+                    continue;
+                }
+
+                float distanceSq = Vector3.DistanceSquared(origin,
+                    enemy.Position);
+
+                if (distanceSq > rangeSq)
+                {
+                    continue;
+                }
+
+                if (farthest ? distanceSq > bestDistanceSq
+                    : distanceSq < bestDistanceSq)
+                {
+                    bestDistanceSq = distanceSq;
+                    bestTarget = enemy;
+                }
+            }
+
+            return bestTarget;
         }
 
         ///<summary>
@@ -845,7 +1262,24 @@ namespace GalactikWars.Screens
                         asteroid2List[i].speed = GameVariables.AsteroidMinSpeed +
                            (float)random.NextDouble() * GameVariables.AsteroidMaxSpeed +
                            asteroidSpeed;
+
+                        //wave levels let the fragments drift down and off the
+                        //bottom, so a split large asteroid still clears
+                        if (IsRaptorLevel)
+                        {
+                            float fall = (float)(random.NextDouble() * 0.5 - 0.25);
+
+                            asteroid2List[i].direction = new Vector3(
+                                (float)Math.Sin(fall),
+                                -(float)Math.Cos(fall), 0.0f);
+                            asteroid2List[i].speed =
+                                GameVariables.WaveAsteroidMinSpeed
+                                + (float)random.NextDouble()
+                                    * GameVariables.WaveAsteroidMaxSpeed;
+                        }
+
                         asteroid2List[i].isActive = true;
+                        asteroid2List[i].isWave = IsRaptorLevel;
                         break;
                     }
                 }
@@ -924,6 +1358,65 @@ namespace GalactikWars.Screens
             {
                 // Pause behavior.
                 return base.IsActive;
+            }
+        }
+
+        ///<summary>
+        ///Level 2+ movement: W/A/S/D strafe up/left/down/right with no
+        ///rotation, and the hull keeps facing the top of the screen. The
+        ///exhaust and reaction jets reuse the level 1 effects.
+        ///</summary>
+        private void HandleRaptorMovement(InputState input)
+        {
+            bool up = p.ship.IsActive
+                && input.IsNewKeyStillPress(Keys.W, PlayerIndex.One);
+            bool down = p.ship.IsActive
+                && input.IsNewKeyStillPress(Keys.S, PlayerIndex.One);
+            bool left = p.ship.IsActive
+                && input.IsNewKeyStillPress(Keys.A, PlayerIndex.One);
+            bool right = p.ship.IsActive
+                && input.IsNewKeyStillPress(Keys.D, PlayerIndex.One);
+
+            if (!up && !down && !left && !right)
+            {
+                soundHandler.PauseMyEngineSound();
+                return;
+            }
+
+            Vector3 strafe = new(
+                (right ? 1.0f : 0.0f) - (left ? 1.0f : 0.0f),
+                (up ? 1.0f : 0.0f) - (down ? 1.0f : 0.0f),
+                0.0f);
+
+            //normalize so diagonals are not faster than the cardinals
+            if (strafe.LengthSquared() > 0.0f)
+            {
+                strafe.Normalize();
+            }
+
+            p.ship.Update(strafe * GameVariables.RaptorThrust
+                * escort.ThrustScale);
+
+            soundHandler.PlayMyEngineSound();
+
+            if (up)
+            {
+                EmitExhaust(p);
+            }
+
+            if (down)
+            {
+                EmitForwardThrusters(p);
+            }
+
+            if (left)
+            {
+                EmitRcsJet(p, -1);
+            }
+
+            if (right)
+            {
+                EmitRcsJet(p, +1);
             }
         }
 
@@ -1040,82 +1533,92 @@ namespace GalactikWars.Screens
                     }
                 }
 
-                //Rotate to the viewer left while the A key is down
-                if (p.ship.IsActive && input.IsNewKeyStillPress(Keys.A,
-                    PlayerIndex.One))
+                if (IsRaptorLevel)
                 {
-                    p.ship.Rotation += 0.10f;
-                    soundHandler.PlayMyEngineSound();
-
-                    //reaction-control jet on the left side of the head
-                    EmitRcsJet(p, -1);
+                    //level 2+ is a fixed-screen shooter: WASD strafes, the
+                    //hull keeps facing up and the waves come from above
+                    HandleRaptorMovement(input);
                 }
-
-                //Rotate to the viewer right while the D key is down
-                if (p.ship.IsActive && input.IsNewKeyStillPress(Keys.D,
-                    PlayerIndex.One))
+                else
                 {
-                    p.ship.Rotation -= 0.10f;
-                    soundHandler.PlayMyEngineSound();
+                    //Rotate to the viewer left while the A key is down
+                    if (p.ship.IsActive && input.IsNewKeyStillPress(Keys.A,
+                        PlayerIndex.One))
+                    {
+                        p.ship.Rotation += 0.10f;
+                        soundHandler.PlayMyEngineSound();
 
-                    //reaction-control jet on the right side of the head
-                    EmitRcsJet(p, +1);
-                }
+                        //reaction-control jet on the left side of the head
+                        EmitRcsJet(p, -1);
+                    }
 
-                //Move Up while the W key is pressed
-                if (p.ship.IsActive && input.IsNewKeyStillPress(Keys.W,
-                    PlayerIndex.One))
-                {
-                    //Create some velocity if the Up key is down.
-                    Vector3 modelVelocityAdd = Vector3.Zero;
+                    //Rotate to the viewer right while the D key is down
+                    if (p.ship.IsActive && input.IsNewKeyStillPress(Keys.D,
+                        PlayerIndex.One))
+                    {
+                        p.ship.Rotation -= 0.10f;
+                        soundHandler.PlayMyEngineSound();
 
-                    //Find out what direction we should be thrusting, using rotation.
-                    modelVelocityAdd.X = -(float)Math.Sin(p.ship.Rotation);
-                    modelVelocityAdd.Y = +(float)Math.Cos(p.ship.Rotation);
+                        //reaction-control jet on the right side of the head
+                        EmitRcsJet(p, +1);
+                    }
 
-                    //Now scale our direction by pressing this key, with the
-                    //escort's thrust bonus (the Scout is 25% faster)
-                    modelVelocityAdd *= 6 * escort.ThrustScale;
+                    //Move Up while the W key is pressed
+                    if (p.ship.IsActive && input.IsNewKeyStillPress(Keys.W,
+                        PlayerIndex.One))
+                    {
+                        //Create some velocity if the Up key is down.
+                        Vector3 modelVelocityAdd = Vector3.Zero;
 
-                    //Finally, add this vector to our velocity.
-                    p.ship.Update(modelVelocityAdd);
+                        //Find out what direction we should be thrusting, using rotation.
+                        modelVelocityAdd.X = -(float)Math.Sin(p.ship.Rotation);
+                        modelVelocityAdd.Y = +(float)Math.Cos(p.ship.Rotation);
 
-                    soundHandler.PlayMyEngineSound();
+                        //Now scale our direction by pressing this key, with the
+                        //escort's thrust bonus (the Scout is 25% faster)
+                        modelVelocityAdd *= 6 * escort.ThrustScale;
 
-                    //twin thrusters venting from the front of the ship
-                    EmitForwardThrusters(p);
-                }
+                        //Finally, add this vector to our velocity.
+                        p.ship.Update(modelVelocityAdd);
 
-                //Move Down while the S key is pressed
-                if (p.ship.IsActive && input.IsNewKeyStillPress(Keys.S,
-                    PlayerIndex.One))
-                {
-                    //Create some velocity if the Down key is down.
-                    Vector3 modelVelocityAdd = Vector3.Zero;
+                        soundHandler.PlayMyEngineSound();
 
-                    //Find out what direction we should be thrusting, using rotation.
-                    modelVelocityAdd.X = +(float)Math.Sin(p.ship.Rotation);
-                    modelVelocityAdd.Y = -(float)Math.Cos(p.ship.Rotation);
+                        //twin thrusters venting from the front of the ship
+                        EmitForwardThrusters(p);
+                    }
 
-                    //Now scale our direction by pressing this key, with the
-                    //escort's thrust bonus (the Scout is 25% faster)
-                    modelVelocityAdd *= 6 * escort.ThrustScale;
+                    //Move Down while the S key is pressed
+                    if (p.ship.IsActive && input.IsNewKeyStillPress(Keys.S,
+                        PlayerIndex.One))
+                    {
+                        //Create some velocity if the Down key is down.
+                        Vector3 modelVelocityAdd = Vector3.Zero;
 
-                    //Finally, add this vector to our velocity.
-                    p.ship.Update(modelVelocityAdd);
+                        //Find out what direction we should be thrusting, using rotation.
+                        modelVelocityAdd.X = +(float)Math.Sin(p.ship.Rotation);
+                        modelVelocityAdd.Y = -(float)Math.Cos(p.ship.Rotation);
 
-                    soundHandler.PlayMyEngineSound();
+                        //Now scale our direction by pressing this key, with the
+                        //escort's thrust bonus (the Scout is 25% faster)
+                        modelVelocityAdd *= 6 * escort.ThrustScale;
 
-                    //green plasma back push
-                    EmitExhaust(p);
-                }
+                        //Finally, add this vector to our velocity.
+                        p.ship.Update(modelVelocityAdd);
 
-                if (p.ship.IsActive && !input.IsNewKeyStillPress(Keys.W, PlayerIndex.One)
-                    && !input.IsNewKeyStillPress(Keys.S, PlayerIndex.One)
-                    && !input.IsNewKeyStillPress(Keys.A, PlayerIndex.One)
-                    && !input.IsNewKeyStillPress(Keys.D, PlayerIndex.One))
-                {
-                    soundHandler.PauseMyEngineSound();
+                        soundHandler.PlayMyEngineSound();
+
+                        //green plasma back push
+                        EmitExhaust(p);
+                    }
+
+                    if (p.ship.IsActive
+                        && !input.IsNewKeyStillPress(Keys.W, PlayerIndex.One)
+                        && !input.IsNewKeyStillPress(Keys.S, PlayerIndex.One)
+                        && !input.IsNewKeyStillPress(Keys.A, PlayerIndex.One)
+                        && !input.IsNewKeyStillPress(Keys.D, PlayerIndex.One))
+                    {
+                        soundHandler.PauseMyEngineSound();
+                    }
                 }
 
                 particles.particlesUpdate(shipTrail, 1);
@@ -1195,11 +1698,25 @@ namespace GalactikWars.Screens
 
                 p.Update(gameTime);
 
+                if (IsRaptorLevel)
+                {
+                    ClampRaptorPlayer();
+                }
+
                 foreach (EnemyShip enemy in enemyShips)
                 {
                     if (enemy.IsActive)
                     {
                         enemy.Update(gameTime);
+
+                        //a wave ship that dives past the bottom is gone;
+                        //this is what lets a wave clear even if the pilot
+                        //dodges it instead of shooting it down
+                        if (enemy.IsWaveEnemy
+                            && enemy.Position.Y < -GameVariables.PlayfieldSizeY)
+                        {
+                            enemy.IsActive = false;
+                        }
                     }
                 }
 
@@ -1209,27 +1726,26 @@ namespace GalactikWars.Screens
                 }
 
                 //a destroyed enemy returns after a short delay, as long
-                //as the squadron is below its quota
-                enemyRespawnTimer += (float)gameTime.ElapsedGameTime.TotalSeconds;
-
-                if (enemyRespawnTimer >= GameVariables.EnemySpawnSeconds)
+                //as the squadron is below its quota; wave levels instead
+                //pace their ships through the WaveDirector
+                if (IsRaptorLevel)
+                {
+                    enemyRespawnTimer = 0.0f;
+                }
+                else if (enemyRespawnTimer >= GameVariables.EnemySpawnSeconds)
                 {
                     enemyRespawnTimer = 0.0f;
 
-                    int activeEnemies = 0;
-
-                    foreach (EnemyShip enemy in enemyShips)
-                    {
-                        if (enemy.IsActive && !enemy.IsAlly)
-                        {
-                            activeEnemies += 1;
-                        }
-                    }
+                    int activeEnemies = CountActiveEnemies();
 
                     if (activeEnemies < GameVariables.NumEnemyShips)
                     {
                         SpawnEnemyShip();
                     }
+                }
+                else
+                {
+                    enemyRespawnTimer += (float)gameTime.ElapsedGameTime.TotalSeconds;
                 }
 
                 //the ally returns a few seconds after it falls, as long
@@ -1258,6 +1774,17 @@ namespace GalactikWars.Screens
                         respawnTimer = 0.0f;
                         p.WarpToCenter();
 
+                        //level 2+ keeps the pilot facing the incoming waves
+                        if (IsRaptorLevel)
+                        {
+                            p.ship.Rotation = MathHelper.Pi;
+                            p.ship.WrapEdges = false;
+                            p.ship.Position = new Vector3(0.0f,
+                                GameVariables.PlayfieldSizeY
+                                    * GameVariables.RaptorStartY,
+                                0.0f);
+                        }
+
                         //Make a sound when we warp.
                         soundHandler.PlayCue("hyperspace_activate");
                     }
@@ -1282,16 +1809,34 @@ namespace GalactikWars.Screens
                 if (UseScrollingBackground)
                 {
                     myBackground.Update(gameTime);
+                    UpdateWaveDirector((float)gameTime.ElapsedGameTime.TotalSeconds);
                 }
 
                 for (int i = 0; i < asteroid2List.Length; i++)
                 {
+                    bool wasActive = false;
+
                     if (i < GameVariables.NumAsteroids1)
                     {
+                        wasActive = asteroid1List[i].isActive;
                         asteroid1List[i].Update((float)gameTime.ElapsedGameTime.TotalSeconds);
+
+                        if (wasActive && !asteroid1List[i].isActive
+                            && activeAsteroids > 0)
+                        {
+                            //a wave asteroid left through the bottom
+                            activeAsteroids -= 1;
+                        }
                     }
 
+                    wasActive = asteroid2List[i].isActive;
                     asteroid2List[i].Update((float)gameTime.ElapsedGameTime.TotalSeconds);
+
+                    if (wasActive && !asteroid2List[i].isActive
+                        && activeAsteroids > 0)
+                    {
+                        activeAsteroids -= 1;
+                    }
                 }
 
                 if ((collisionsHandler.CheckForBulletAsteroidCollision(
@@ -1601,7 +2146,9 @@ namespace GalactikWars.Screens
                     asteroidModels[0].Meshes[0].BoundingSphere.Radius, asteroid1List,
                     asteroidModels[1].Meshes[0].BoundingSphere.Radius, asteroid2List);
 
-                if (activeAsteroids == 0)
+                //level 1 clears the field to advance; level 2+ is closed by
+                //the wave director once the starfield has played out
+                if (!IsRaptorLevel && activeAsteroids == 0)
                 {
                     activeAsteroids = GameVariables.NumAsteroids1 +
                         GameVariables.NumAsteroids2;
@@ -1745,20 +2292,18 @@ namespace GalactikWars.Screens
             spriteBatch.DrawString(lucidaConsole, "AtomBombs: " + p.AtomBombs, remainingAtomBombsPosition, Color.LightGreen);
             spriteBatch.DrawString(lucidaConsole, "Rockets: " + p.Rockets, remainingRocketsPosition, Color.LightGreen);
 
-            int activeEnemyCount = 0;
-
-            foreach (EnemyShip enemy in enemyShips)
-            {
-                if (enemy.IsActive && !enemy.IsAlly)
-                {
-                    activeEnemyCount += 1;
-                }
-            }
-
-            spriteBatch.DrawString(lucidaConsole, "Enemies: " + activeEnemyCount,
+            spriteBatch.DrawString(lucidaConsole, "Enemies: " + CountActiveEnemies(),
                 enemiesPosition, Color.LightGreen);
             spriteBatch.DrawString(lucidaConsole, "Escort: " + escort.Name,
                 escortPosition, Color.LightGreen);
+
+            if (waveDirector != null)
+            {
+                spriteBatch.DrawString(lucidaConsole,
+                    "Wave: " + waveDirector.SpawnedWaveCount + "/"
+                        + waveDirector.WaveCount,
+                    wavePosition, Color.LightGreen);
+            }
 
             if (p.Shield < 0)
             {

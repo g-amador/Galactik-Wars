@@ -14,6 +14,10 @@ namespace GalactikWars.Entities
         //Velocity of the model, applied each frame to the model's position
         public Vector3 Velocity = Vector3.Zero;
 
+        //level 2+ keeps the pilot inside the fixed screen; level 1 lets the
+        //hull wrap around the playfield edges instead
+        public bool WrapEdges = true;
+
         private const float VelocityScale = 5.0f; //amplifies controller speed input
         private bool isActive = false;
 
@@ -62,24 +66,27 @@ namespace GalactikWars.Entities
         {
             Velocity += modelVelocityAdd;
 
-            if (Position.X > GameVariables.PlayfieldSizeX)
+            if (WrapEdges)
             {
-                Position.X -= 2 * GameVariables.PlayfieldSizeX;
-            }
+                if (Position.X > GameVariables.PlayfieldSizeX)
+                {
+                    Position.X -= 2 * GameVariables.PlayfieldSizeX;
+                }
 
-            if (Position.X < -GameVariables.PlayfieldSizeX)
-            {
-                Position.X += 2 * GameVariables.PlayfieldSizeX;
-            }
+                if (Position.X < -GameVariables.PlayfieldSizeX)
+                {
+                    Position.X += 2 * GameVariables.PlayfieldSizeX;
+                }
 
-            if (Position.Y > GameVariables.PlayfieldSizeY)
-            {
-                Position.Y -= 2 * GameVariables.PlayfieldSizeY;
-            }
+                if (Position.Y > GameVariables.PlayfieldSizeY)
+                {
+                    Position.Y -= 2 * GameVariables.PlayfieldSizeY;
+                }
 
-            if (Position.Y < -GameVariables.PlayfieldSizeY)
-            {
-                Position.Y += 2 * GameVariables.PlayfieldSizeY;
+                if (Position.Y < -GameVariables.PlayfieldSizeY)
+                {
+                    Position.Y += 2 * GameVariables.PlayfieldSizeY;
+                }
             }
         }
     }

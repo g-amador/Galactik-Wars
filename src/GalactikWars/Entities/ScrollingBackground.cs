@@ -21,8 +21,11 @@ namespace GalactikWars.Entities
     {
         #region Fields
 
-        //how fast the stars travel down the screen, in pixels per second
-        private const float ScrollSpeed = 120.0f;
+        //how fast the stars travel down the screen, in pixels per second;
+        //the Raptor level reads better at a statelier pace, and the waves
+        //are paced against the traversal progress, so this also sets how
+        //long the level takes
+        private const float ScrollSpeed = 80.0f;
 
         private Texture2D texture;
 

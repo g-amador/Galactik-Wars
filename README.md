@@ -51,7 +51,11 @@ server required.
 
 ## ✨ <a name="features">Features
 
-* 🛸 **Single-player survival** — fly through an endless asteroid field and progress through levels as they are cleared
+* 🛸 **Single-player survival** — free-roaming asteroid arenas on level 1 and
+  Raptor-style waves from level 2, progressing as each level is cleared
+* 🌊 **Raptor-style wave levels** — from level 2 the starfield scrolls past
+  while the pilot strafes `W`/`A`/`S`/`D` and enemy ships and asteroids dive
+  in from the top
 * 🌐 **LAN multiplayer for up to 6 players** — host a session, discover sessions automatically, join, ready up in the lobby and fly
 * 🖊️ **Three ship hulls** — pencil, saucer and wedge, each with a player-1 and player-2 paint scheme
 * 🔫 **Bullets** — fast, unlimited pea-shooter fire
@@ -324,10 +328,11 @@ upcoming phases are planned top-down.
 The classic-shooter level structure the 2008 reports already envisioned.
 Level 1 stays as it plays today — the free-roaming asteroid arena with
 enemy ships in the opposite colour and an ally in yours — while **Level 2
-becomes a Raptor-style scrolling shooter**: the starfield strip flies past
-from its start to its end and the action comes from the top. Planned movement
-for that level is `W`/`A`/`S`/`D` as up/left/down/right only (no rotation),
-with the enemies entering from above.
+onwards is a Raptor-style vertical shooter**: the starfield strip flies past
+from its start to its end, the pilot strafes with `W`/`A`/`S`/`D`
+(up/left/down/right only, no rotation) and scripted waves of enemy ships and
+asteroids dive in from the top. The bigger boss ships and the boss-gated
+level ending are the remaining pieces.
 
 * [x] Reaction-control jets — a left jet near the nose when pressing `A` and
   a right jet when pressing `D` (same green jet style as the main `W`/`S`
@@ -360,7 +365,12 @@ with the enemies entering from above.
   rate). A 3D preview shows the pilot's hull next to the highlighted escort
   in the pilot's team colour. The pick is applied to the pilot's loadout at
   the start and on every respawn, the escort flies its own hull, and the HUD
-  shows its name
+  shows its name. Each escort also flies its own formation and gunnery style:
+  Guardian holds the left wing and shoots threats to the pilot, Scout sweeps
+  wide ahead on a fast sine and fires quickly, Rocketeer trails behind and
+  snipes the most distant target in long range, Bombardier circles the pilot
+  and engages what pressures the pilot, and Gunner holds the right wing with
+  an aggressive trigger
 * [x] Correct ship textures — the FBX → `.x` converter flips V once (the hull
   atlases are sampled with V growing down from the top row, the opposite of
   the bottom-up UV space Maya wrote into the FBX; without the flip every hull
@@ -381,11 +391,30 @@ with the enemies entering from above.
   slice of a long strip) over the viewport and samples it with linear
   wrapping. Level 2 onwards (`GameVariables.FirstScrollingLevel`) flies the
   strip once from its start to its end and then holds on the last slice,
-  where the boss waits; the class can also loop forever for other callers
-* [ ] Waves of enemy ships and asteroids attacking together
+  where the boss waits; the class can also loop forever for other callers.
+  The strip scrolls at a stately 80 px/s so the level reads slower
+* [x] Level 2+ Raptor movement — the fixed-screen vertical shooter: `W`/`A`/`S`/
+  `D` move up/left/down/right with no rotation, diagonals are normalized, the
+  hull keeps its nose up-screen (`RotationMatrix.Backward`) and fires that way,
+  and it is clamped to the screen instead of wrapping the playfield. Level 1
+  keeps the free-roaming controls (rotate with `A`/`D`, thrust with `W`/`S`)
+* [x] Waves of enemy ships and asteroids attacking together — a `WaveDirector`
+  scripts five waves per level, gated by the starfield's traversal progress and
+  by the previous wave clearing. Each wave sends a mix of ships (diving from
+  above, tracking the pilot and firing) and asteroids (falling past instead of
+  wrapping); both retire through the bottom of the screen, so a wave always
+  clears. The free-roaming squadron and its timed respawn are skipped on these
+  levels, and the HUD shows the current wave
+* [x] Each enemy hull has its own movement pattern — the **Pencil** dives
+  straight down with a slow slide toward the pilot, the **Wedge** weaves from
+  side to side in a sine sweep while descending, and the **Saucer** drops to
+  a hold line in the upper screen, strafes across the pilot's column and then
+  dives out. All three keep their guns locked on the pilot
 * [ ] One random bigger **Level Boss** per level with a movement/attack
-  pattern to learn and avoid
-* [ ] The level is complete when the boss is destroyed
+  pattern to learn and avoid — the boss will be a larger version of one of
+  the enemy ships (Pencil, Wedge or Saucer)
+* [ ] The level is complete when the boss is destroyed (until the boss lands,
+  level 2+ ends when the starfield has played out and the final wave clears)
 
 ### 🔮 Phase 4 — Backlog
 

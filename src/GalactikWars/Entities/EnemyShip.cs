@@ -14,6 +14,17 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace GalactikWars.Entities
 {
+    ///<summary>
+    ///The manoeuvre a level 2+ wave ship flies while it dives on the pilot.
+    ///Each enemy hull has its own signature pattern.
+    ///</summary>
+    internal enum EnemyPattern
+    {
+        Dive,    //straight descent with a slow slide toward the pilot
+        Weave,   //sine sweep from side to side while descending
+        Swoop,   //drop to the upper screen, strafe across, then dive
+    }
+
     internal class EnemyShip
     {
         #region Fields
@@ -23,6 +34,15 @@ namespace GalactikWars.Entities
         public Matrix RotationMatrix = Matrix.CreateRotationX(MathHelper.PiOver2);
         public bool IsActive = false;
         public bool IsAlly = false;   //blue allies escort, red enemies attack
+        //level 2+ wave ships dive in from the top and leave through the
+        //bottom instead of wrapping around the playfield
+        public bool IsWaveEnemy = false;
+        //wave ships fly their hull's signature manoeuvre; PatternTime counts
+        //the seconds since the ship entered the screen
+        public EnemyPattern Pattern = EnemyPattern.Dive;
+        public float PatternTime = 0.0f;
+        //set when a swooper reaches its hold line and starts its sweep
+        public bool PatternHolding = false;
         public Model Model = null;
         public Matrix[] Transforms = null;
         public Bullet[] bulletList = new Bullet[GameVariables.NumBullets];
@@ -65,6 +85,20 @@ namespace GalactikWars.Entities
 
         #region Update and ShootBullet
 
+        ///<summary>
+        ///The manoeuvre an enemy hull flies, in hull order
+        ///(Pencil, Wedge, Saucer).
+        ///</summary>
+        public static EnemyPattern PatternForHull(int hullIndex)
+        {
+            return hullIndex switch
+            {
+                1 => EnemyPattern.Weave,
+                2 => EnemyPattern.Swoop,
+                _ => EnemyPattern.Dive,
+            };
+        }
+
         public void Update(GameTime gameTime)
         {
             float delta = (float)gameTime.ElapsedGameTime.TotalSeconds;
@@ -74,25 +108,29 @@ namespace GalactikWars.Entities
             Position += Velocity;
             Velocity *= 0.95f;
 
-            //wrap around the playfield like the asteroids do
-            if (Position.X > GameVariables.PlayfieldSizeX)
+            //wrap around the playfield like the asteroids do; wave ships
+            //instead keep diving and leave through the bottom
+            if (!IsWaveEnemy)
             {
-                Position.X -= 2 * GameVariables.PlayfieldSizeX;
-            }
+                if (Position.X > GameVariables.PlayfieldSizeX)
+                {
+                    Position.X -= 2 * GameVariables.PlayfieldSizeX;
+                }
 
-            if (Position.X < -GameVariables.PlayfieldSizeX)
-            {
-                Position.X += 2 * GameVariables.PlayfieldSizeX;
-            }
+                if (Position.X < -GameVariables.PlayfieldSizeX)
+                {
+                    Position.X += 2 * GameVariables.PlayfieldSizeX;
+                }
 
-            if (Position.Y > GameVariables.PlayfieldSizeY)
-            {
-                Position.Y -= 2 * GameVariables.PlayfieldSizeY;
-            }
+                if (Position.Y > GameVariables.PlayfieldSizeY)
+                {
+                    Position.Y -= 2 * GameVariables.PlayfieldSizeY;
+                }
 
-            if (Position.Y < -GameVariables.PlayfieldSizeY)
-            {
-                Position.Y += 2 * GameVariables.PlayfieldSizeY;
+                if (Position.Y < -GameVariables.PlayfieldSizeY)
+                {
+                    Position.Y += 2 * GameVariables.PlayfieldSizeY;
+                }
             }
 
             for (int i = 0; i < GameVariables.NumBullets; i++)
