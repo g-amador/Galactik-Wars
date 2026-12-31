@@ -16,11 +16,11 @@ namespace GalactikWars.Entities
     ///<summary>The formation an escort flies around its pilot.</summary>
     internal enum AllyFlightPattern
     {
-        WingLeft,      //tight slot off the pilot's left wing
-        WingRight,     //tight slot off the pilot's right wing
-        WeaveAhead,    //wide sine sweep ahead of the pilot
-        Orbit,         //circles the pilot
-        Trail,         //hangs back behind the pilot
+        WingLeft,      //slot off the pilot's left wing
+        WingRight,     //slot off the pilot's right wing
+        WeaveAhead,    //sine sweep along the pilot's flank, leaning ahead
+        Orbit,         //circles on the pilot's flank
+        WingOuter,     //further-out flank slot, still beside the pilot
     }
 
     ///<summary>How an escort picks the enemy it shoots at.</summary>
@@ -136,14 +136,14 @@ namespace GalactikWars.Entities
                 new AllyBehavior(AllyFlightPattern.WeaveAhead,
                     AllyTargeting.NearestToAlly, 0.6f, 32000.0f, 1.35f)),
 
-            //more missiles: hangs back and picks off distant targets
+            //more missiles: holds the outer flank and picks off distant targets
             new("Rocketeer", "+10 rockets", "models/p1_pencil",
                 GameVariables.Shield, 1.0f, GameVariables.RocketAmmo + 10,
                 GameVariables.NumAtomBombs, GameVariables.BulletFireInterval,
-                new AllyBehavior(AllyFlightPattern.Trail,
+                new AllyBehavior(AllyFlightPattern.WingOuter,
                     AllyTargeting.Farthest, 1.3f, 45000.0f, 1.0f)),
 
-            //more atom bombs: circles the pilot, hits what threats the pilot
+            //more atom bombs: orbits the flank and hits what threatens the pilot
             new("Bombardier", "+2 atom bombs", "models/p1_wedge",
                 GameVariables.Shield, 1.0f, GameVariables.RocketAmmo,
                 GameVariables.NumAtomBombs + 2, GameVariables.BulletFireInterval,

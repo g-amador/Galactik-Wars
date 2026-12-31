@@ -303,8 +303,8 @@ upcoming phases are planned top-down.
   atom bomb; movement is keyboard-only (`W`/`S` to thrust, `A`/`D` to rotate)
 * [x] Full mouse support — left button fires bullets, right button fires
   rockets, middle button triggers the atom bomb
-* [x] Homing rockets that seek the nearest asteroid, with limited ammo
-  (10 per life, shown on the HUD)
+* [x] Homing rockets that seek the nearest target — enemy ship or asteroid,
+  whichever is closer — with limited ammo (10 per life, shown on the HUD)
 * [x] Large asteroids split into two smaller ones when destroyed by bullets
   or rockets; rockets destroy small asteroids outright
 * [x] Auto-respawn — destroyed pilots re-enter the fight automatically while
@@ -323,7 +323,7 @@ upcoming phases are planned top-down.
 * [x] Rockets keep their nose on the flight path while homing; multiplayer
   rockets home toward the enemy ship
 
-### 🌌 Phase 3 — Level 2: Enemy Waves & Bosses 🔜
+### 🌌 Phase 3 — Level 2: Enemy Waves & UFO Boss ✅
 
 The classic-shooter level structure the 2008 reports already envisioned.
 Level 1 stays as it plays today — the free-roaming asteroid arena with
@@ -331,8 +331,8 @@ enemy ships in the opposite colour and an ally in yours — while **Level 2
 onwards is a Raptor-style vertical shooter**: the starfield strip flies past
 from its start to its end, the pilot strafes with `W`/`A`/`S`/`D`
 (up/left/down/right only, no rotation) and scripted waves of enemy ships and
-asteroids dive in from the top. The bigger boss ships and the boss-gated
-level ending are the remaining pieces.
+asteroids dive in from the top, ending with a larger UFO boss whose defeat wins
+the run ("You won!" and then back to the main menu).
 
 * [x] Reaction-control jets — a left jet near the nose when pressing `A` and
   a right jet when pressing `D` (same green jet style as the main `W`/`S`
@@ -367,10 +367,11 @@ level ending are the remaining pieces.
   the start and on every respawn, the escort flies its own hull, and the HUD
   shows its name. Each escort also flies its own formation and gunnery style:
   Guardian holds the left wing and shoots threats to the pilot, Scout sweeps
-  wide ahead on a fast sine and fires quickly, Rocketeer trails behind and
-  snipes the most distant target in long range, Bombardier circles the pilot
-  and engages what pressures the pilot, and Gunner holds the right wing with
-  an aggressive trigger
+  wide along the flank on a fast sine and fires quickly, Rocketeer holds the
+  outer flank and snipes the most distant target in long range, Bombardier
+  orbits the pilot's flank and engages what pressures the pilot, and Gunner
+  holds the right wing with an aggressive trigger. Escorts stay on the pilot's
+  side rather than behind and keep a minimum gap so they never crowd the hull
 * [x] Correct ship textures — the FBX → `.x` converter flips V once (the hull
   atlases are sampled with V growing down from the top row, the opposite of
   the bottom-up UV space Maya wrote into the FBX; without the flip every hull
@@ -399,7 +400,7 @@ level ending are the remaining pieces.
   and it is clamped to the screen instead of wrapping the playfield. Level 1
   keeps the free-roaming controls (rotate with `A`/`D`, thrust with `W`/`S`)
 * [x] Waves of enemy ships and asteroids attacking together — a `WaveDirector`
-  scripts five waves per level, gated by the starfield's traversal progress and
+  scripts four waves per level, gated by the starfield's traversal progress and
   by the previous wave clearing. Each wave sends a mix of ships (diving from
   above, tracking the pilot and firing) and asteroids (falling past instead of
   wrapping); both retire through the bottom of the screen, so a wave always
@@ -409,12 +410,29 @@ level ending are the remaining pieces.
   straight down with a slow slide toward the pilot, the **Wedge** weaves from
   side to side in a sine sweep while descending, and the **Saucer** drops to
   a hold line in the upper screen, strafes across the pilot's column and then
-  dives out. All three keep their guns locked on the pilot
-* [ ] One random bigger **Level Boss** per level with a movement/attack
-  pattern to learn and avoid — the boss will be a larger version of one of
-  the enemy ships (Pencil, Wedge or Saucer)
-* [ ] The level is complete when the boss is destroyed (until the boss lands,
-  level 2+ ends when the starfield has played out and the final wave clears)
+  dives out. Wave ships never turn to face the pilot: they keep their nose
+  pointed down the screen and fire straight down along it
+* [x] A bigger **UFO Level Boss** with a movement/attack pattern to learn
+  and avoid — as soon as the starfield reaches the end of the level,
+  a UFO (the Saucer hull, `BossHullIndex`) descends smoothly from above the
+  screen into the upper play area, scaled to `BossScale` (four times its
+  size) with a `BossShield` (400) shield. It then patrols horizontally left
+  and right across the upper screen, picking a random initial direction and
+  turning around near the map edge (`BossSweepX`), bobbing gently without
+  rotating, and fires an eight-way ring every couple of seconds. Rockets
+  chip the boss instead of one-shotting it, the atom bomb leaves it
+  standing, and the HUD shows its remaining shield. A boss kill scores
+  `BossBonus` (5000)
+* [x] The game ends when the boss is destroyed — once the UFO explodes, a
+  "You won!" banner holds for a few seconds (`VictoryDelaySeconds`) and the
+  game returns to the main menu
+* [x] Rockets and atom bombs refill over time — the pilot regains ordnance
+  while flying at one rocket per `RocketRefillSeconds` (10 s) and one atom
+  bomb per `AtomBombRefillSeconds` (40 s), never above the escort loadout
+  (so Rocketeer still caps at 20 rockets and Bombardier at 4 bombs)
+* [x] Level 1 W/S fix — `W` now thrusts forward along the nose (same as the
+  bullet direction) with a main-engine exhaust puff, and `S` brakes/reverses
+  out of the nose thrusters, matching Level 2's `W` up / `S` down
 
 ### 🔮 Phase 4 — Backlog
 
@@ -444,6 +462,8 @@ level ending are the remaining pieces.
   scrolling starfield, a higher-resolution source for the long level-2 strip,
   and matching colour grading across levels
 * [ ] Better explosions with layered particle effects, and the atom bomb as an expanding EMP-style shockwave ring fired from the ship
+* [ ] Plasma glow on ammo — add an additive glow/bloom effect to bullets (and rockets) so projectiles read as bright plasma bolts instead of flat sprites
+* [ ] Meteor visibility effect — add a glow, rim-light or outline effect to asteroids/meteors so they stand out clearly against the dark space backdrop
 * [ ] Improved volume options — Music and Effect volume on separate rows, adjustable with the mouse (click/drag a `- o +` slider) or the `-`/`+` keys on the selected row, always showing integer percentages (no float rounding artifacts)
 * [ ] Glowing shield effect — a glowing sphere around the ship (shader-based, no model needed) that fades as the shield decreases and flashes when it takes a hit
 * [ ] Event prediction (predicting collisions/movements ahead of time — the one failed objective from the original reports)

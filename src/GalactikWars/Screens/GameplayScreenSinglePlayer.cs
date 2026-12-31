@@ -93,6 +93,10 @@ namespace GalactikWars.Screens
         //held-trigger fire cooldown (the Gunner escort halves the interval)
         private float bulletCooldownTimer = 0.0f;
 
+        //ammo trickles back over time up to the escort loadout
+        private float rocketRefillTimer = 0.0f;
+        private float atomRefillTimer = 0.0f;
+
         //enemy ships and the ally escort (phase 3)
         private readonly List<EnemyShip> enemyShips = [];
         private readonly EnemyShip allyShip = new();
@@ -106,6 +110,15 @@ namespace GalactikWars.Screens
         //drives the escort's formation sweep/orbit
         private float allyPatternTime = 0.0f;
 
+        //the level boss waits at the end of the starfield; its defeat shows
+        //"You won!" for a moment and then returns to the main menu
+        private EnemyShip bossShip = null;
+        private bool bossSpawned = false;
+        private bool bossPatrolActive = false;
+        private float bossPatrolDirection = 1.0f;
+        private bool gameWon = false;
+        private float bossDefeatTimer = 0.0f;
+
         private Vector2 scorePosition = new(60, 110);
         private Vector2 shieldPosition = new(60, 90);
         private Vector2 remainingLivesPosition = new(60, 70);
@@ -116,6 +129,7 @@ namespace GalactikWars.Screens
         private Vector2 enemiesPosition = new(60, 150);
         private Vector2 escortPosition = new(60, 170);
         private Vector2 wavePosition = new(60, 190);
+        private Vector2 bossPosition = new(60, 210);
 
         private readonly Random random = new();
 
@@ -431,6 +445,14 @@ namespace GalactikWars.Screens
             enemyRespawnTimer = 0.0f;
 
             waveDirector = new WaveDirector(GameVariables.CurrentLevel);
+            bossShip = null;
+            bossSpawned = false;
+            bossPatrolActive = false;
+            bossPatrolDirection = 1.0f;
+            gameWon = false;
+            bossDefeatTimer = 0.0f;
+            rocketRefillTimer = 0.0f;
+            atomRefillTimer = 0.0f;
 
             p.ship.Velocity = Vector3.Zero;
             p.ship.Rotation = MathHelper.Pi;
@@ -527,9 +549,52 @@ namespace GalactikWars.Screens
         }
 
         ///<summary>
-        ///Runs the wave script and closes the level once the starfield has
-        ///played out and the last wave is gone. (The level boss will take
-        ///that ending once it lands.)
+        ///Spawns the level boss above the top of the screen: a UFO (the
+        ///Saucer hull) scaled up, which then descends smoothly into its
+        ///patrol line.
+        ///</summary>
+        private void SpawnBoss()
+        {
+            int hull = GameVariables.BossHullIndex;
+            Model model = enemyShipModels[hull];
+            float radius = model.Meshes[0].BoundingSphere.Radius
+                * GameVariables.BossScale;
+
+            bossShip = new EnemyShip
+            {
+                IsAlly = false,
+                IsActive = true,
+                IsBoss = true,
+                IsWaveEnemy = false,
+                Pattern = EnemyPattern.Swoop,
+                PatternTime = 0.0f,
+                Model = model,
+                Transforms = enemyShipTransforms[hull],
+                Shield = GameVariables.BossShield,
+                //spread volleys need more than the normal bullet slots
+                bulletList = new Bullet[GameVariables.NumBossBullets],
+                Scale = GameVariables.BossScale,
+                //start just above the visible top edge so the descent is
+                //seen as it slides in from off-screen
+                Position = new Vector3(0.0f,
+                    GameVariables.PlayfieldSizeY * GameVariables.BossSpawnY
+                        + radius,
+                    0.0f),
+                Rotation = 0.0f,
+                Velocity = Vector3.Zero,
+                fireTimer = 1.5f,
+                Radius = radius,
+            };
+
+            enemyShips.Add(bossShip);
+            bossSpawned = true;
+            bossPatrolActive = false;
+        }
+
+        ///<summary>
+        ///Runs the wave script, brings in the UFO boss as soon as the
+        ///starfield reaches the end of the level, and ends the run with
+        ///"You won!" and a return to the main menu once the boss blows up.
         ///</summary>
         private void UpdateWaveDirector(float delta)
         {
@@ -538,16 +603,43 @@ namespace GalactikWars.Screens
                 return;
             }
 
+            //the boss is down: hold "You won!" for a moment, then go back
+            //to the main menu instead of starting another level
+            if (gameWon)
+            {
+                bossDefeatTimer -= delta;
+
+                if (bossDefeatTimer <= 0.0f && !returnedToMenu)
+                {
+                    returnedToMenu = true;
+                    LoadingScreen.Load(ScreenManager, true,
+                        new BackgroundScreen(), new MainMenuScreen());
+                }
+
+                return;
+            }
+
             bool fieldClear = CountActiveEnemies() == 0 && activeAsteroids == 0;
 
             waveDirector.Update(delta, myBackground.Progress, fieldClear,
                 SpawnWaveUnit);
 
-            if (myBackground.IsComplete && waveDirector.AllWavesSpawned
-                && CountActiveEnemies() == 0 && activeAsteroids == 0)
+            if (bossSpawned)
             {
-                asteroidSpeed += GameVariables.AsteroidSpeedIncrement;
-                ResetAsteroids();
+                if (bossShip == null || !bossShip.IsActive)
+                {
+                    gameWon = true;
+                    bossDefeatTimer = GameVariables.VictoryDelaySeconds;
+                }
+
+                return;
+            }
+
+            //the boss flies in as soon as the strip reaches its end: the
+            //level's waves are already through by then
+            if (myBackground.IsComplete)
+            {
+                SpawnBoss();
             }
         }
 
@@ -722,6 +814,14 @@ namespace GalactikWars.Screens
                     continue;
                 }
 
+                //the level boss patrols the upper screen with its hull's
+                //attack pattern
+                if (IsRaptorLevel && enemy.IsBoss)
+                {
+                    SteerRaptorBoss(enemy, delta);
+                    continue;
+                }
+
                 //wave ships dive from above instead of chasing around the
                 //free-roaming arena
                 if (IsRaptorLevel && enemy.IsWaveEnemy)
@@ -810,6 +910,22 @@ namespace GalactikWars.Screens
                     allyShip.Velocity *= 0.94f;
                 }
 
+                //keep a minimum gap from the pilot: if the escort has drifted
+                //too close, ease it back out along the line between the hulls
+                Vector3 awayFromPilot = allyShip.Position - p.ship.Position;
+                float awaySq = awayFromPilot.LengthSquared();
+                float minGap = GameVariables.AllyMinDistance;
+
+                if (p.ship.IsActive && awaySq < minGap * minGap
+                    && awaySq > 0.0001f)
+                {
+                    float closeFactor = 1.0f - (float)Math.Sqrt(awaySq) / minGap;
+
+                    allyShip.Velocity += Vector3.Normalize(awayFromPilot)
+                        * GameVariables.AllyThrust
+                        * escort.Ally.SpeedScale * delta * closeFactor;
+                }
+
                 EnemyShip bestTarget = ChooseAllyTarget();
 
                 //no target: look where the pilot is heading and hold fire
@@ -857,7 +973,8 @@ namespace GalactikWars.Screens
 
         ///<summary>
         ///Steers a level 2+ wave ship. Every hull flies its own manoeuvre
-        ///(dive, weave or swoop), keeps its guns locked on the pilot, and
+        ///(dive, weave or swoop), keeps its nose pointed down the screen and
+        ///fires straight down rather than turning to chase the pilot, and
         ///leaves through the bottom of the screen (the caller retires it),
         ///so the waves always clear.
         ///</summary>
@@ -917,41 +1034,21 @@ namespace GalactikWars.Screens
                     break;
             }
 
-            if (p.ship.IsActive)
+            //wave ships never turn to face the pilot: they keep their nose
+            //down the screen (rotation 0) and fire straight down along it
+            if (enemy.Rotation != 0.0f)
             {
-                Vector3 toPlayer = p.ship.Position - enemy.Position;
-                float distance = toPlayer.Length();
+                enemy.Rotation = 0.0f;
+            }
 
-                if (distance > 0.001f)
+            if (p.ship.IsActive && enemy.fireTimer <= 0.0f)
+            {
+                if (enemy.ShootBullet())
                 {
-                    float desired = (float)Math.Atan2(toPlayer.X, -toPlayer.Y);
-                    float diff = desired - enemy.Rotation;
-
-                    while (diff > MathHelper.Pi)
-                    {
-                        diff -= MathHelper.TwoPi;
-                    }
-
-                    while (diff < -MathHelper.Pi)
-                    {
-                        diff += MathHelper.TwoPi;
-                    }
-
-                    enemy.Rotation += MathHelper.Clamp(diff,
-                        -GameVariables.EnemyTurnRate * delta,
-                        GameVariables.EnemyTurnRate * delta);
-
-                    if (enemy.fireTimer <= 0.0f && Math.Abs(diff) < 0.35f
-                        && distance < GameVariables.EnemyFireRange)
-                    {
-                        if (enemy.ShootBullet())
-                        {
-                            soundHandler.PlayCue("tx0_fire1");
-                        }
-
-                        enemy.fireTimer = 0.9f + (float)random.NextDouble();
-                    }
+                    soundHandler.PlayCue("tx0_fire1");
                 }
+
+                enemy.fireTimer = 0.9f + (float)random.NextDouble();
             }
 
             //a wave ship always keeps moving, even while the pilot is down
@@ -959,8 +1056,116 @@ namespace GalactikWars.Screens
         }
 
         ///<summary>
-        ///The world position an escort wants to hold: a formation slot built
-        ///from the pilot's heading and the escort's flight pattern.
+        ///Steers the UFO boss. It first descends smoothly from above the
+        ///screen, then patrols horizontally across the upper screen and turns
+        ///around near the map edge, picking a random initial direction. It
+        ///never rotates, and fires an eight-way ring every 2 s.
+        ///</summary>
+        private void SteerRaptorBoss(EnemyShip boss, float delta)
+        {
+            boss.PatternTime += delta;
+
+            float sweepX = GameVariables.PlayfieldSizeX
+                * GameVariables.BossSweepX;
+            float centerY = GameVariables.PlayfieldSizeY
+                * GameVariables.BossHoldY;
+            float bobY = GameVariables.PlayfieldSizeY
+                * GameVariables.BossBobY;
+
+            //arrival: fly straight down from the spawn point above the
+            //screen until the boss reaches its patrol line
+            if (!bossPatrolActive)
+            {
+                float distanceY = centerY - boss.Position.Y;
+
+                if (Math.Abs(distanceY) <= GameVariables.BossArrivalSnap)
+                {
+                    boss.Position = new Vector3(boss.Position.X, centerY,
+                        0.0f);
+                    boss.Velocity = Vector3.Zero;
+                    bossPatrolActive = true;
+
+                    //now that it is on screen, pick left or right at random
+                    bossPatrolDirection = random.Next(2) == 0 ? -1.0f : 1.0f;
+
+                    //a short beat before the first volley
+                    boss.fireTimer = 1.0f;
+                }
+                else
+                {
+                    float stepY = MathHelper.Clamp(distanceY * 0.05f,
+                        -GameVariables.BossArrivalSpeed,
+                        GameVariables.BossArrivalSpeed);
+
+                    boss.Velocity = new Vector3(0.0f, stepY, 0.0f);
+                }
+
+                return; //no guns until it is in position
+            }
+
+            //patrol straight left and right across the upper screen; once
+            //it nears the map edge it turns around and heads the other way
+            if (boss.Position.X >= sweepX)
+            {
+                bossPatrolDirection = -1.0f;
+            }
+            else if (boss.Position.X <= -sweepX)
+            {
+                bossPatrolDirection = 1.0f;
+            }
+
+            //a gentle vertical bob while it crosses
+            float targetY = centerY + (float)Math.Sin(boss.PatternTime * 2.2f)
+                * bobY;
+            float yStep = MathHelper.Clamp((targetY - boss.Position.Y) * 0.06f,
+                -8.0f, 8.0f);
+
+            boss.Velocity = new Vector3(
+                bossPatrolDirection * GameVariables.BossPatrolSpeed,
+                yStep, 0.0f);
+
+            //the boss keeps its heading: no rotation, just the horizontal run
+            if (boss.Rotation != 0.0f)
+            {
+                boss.Rotation = 0.0f;
+            }
+
+            if (p.ship.IsActive && boss.fireTimer <= 0.0f)
+            {
+                FireBossVolley(boss);
+                boss.fireTimer = 2.0f;
+            }
+        }
+
+        ///<summary>
+        ///Fires the UFO boss's volley: an eight-way ring, rotated a little on
+        ///each shot so it is harder to read.
+        ///</summary>
+        private void FireBossVolley(EnemyShip boss)
+        {
+            float ringStep = MathHelper.TwoPi / 8.0f;
+
+            for (int i = 0; i < 8; i++)
+            {
+                boss.ShootBulletInDirection(DirectionFromAngle(
+                    i * ringStep + boss.PatternTime * 0.3f));
+            }
+
+            soundHandler.PlayCue("tx0_fire1");
+        }
+
+        ///<summary>Turns a model angle into a unit direction (nose down at 0).</summary>
+        private static Vector3 DirectionFromAngle(float angle)
+        {
+            return new Vector3((float)Math.Sin(angle),
+                -(float)Math.Cos(angle), 0.0f);
+        }
+
+        ///<summary>
+        ///The world position an escort wants to hold: a flank slot built from
+        ///the pilot's heading and the escort's flight pattern. Every slot
+        ///stays beside the pilot (never behind) and at least
+        ///<see cref="GameVariables.AllyMinDistance"/> away.
         ///</summary>
         private Vector3 AllyFormationTarget()
         {
@@ -980,18 +1185,25 @@ namespace GalactikWars.Screens
                     break;
 
                 case AllyFlightPattern.WeaveAhead:
-                    lateral = (float)Math.Sin(allyPatternTime * 1.6f) * 1.1f;
-                    ahead = 0.55f;
+                    //sweep along the starboard flank, drifting slightly ahead
+                    lateral = 0.9f
+                        + 0.3f * (float)Math.Sin(allyPatternTime * 1.6f);
+                    ahead = 0.45f
+                        + 0.15f * (float)Math.Cos(allyPatternTime * 1.6f);
                     break;
 
                 case AllyFlightPattern.Orbit:
-                    lateral = (float)Math.Cos(allyPatternTime * 1.2f);
-                    ahead = (float)Math.Sin(allyPatternTime * 1.2f) * 0.6f;
+                    //circle on the starboard flank; the ahead term never goes
+                    //negative, so the escort never swings behind the pilot
+                    lateral = 1.1f
+                        + 0.35f * (float)Math.Cos(allyPatternTime * 1.2f);
+                    ahead = 0.4f
+                        + 0.3f * (float)Math.Sin(allyPatternTime * 1.2f);
                     break;
 
-                default:    //Trail
-                    lateral = 0.0f;
-                    ahead = -1.0f;
+                default:    //WingOuter
+                    lateral = -1.25f;
+                    ahead = 0.2f;
                     break;
             }
 
@@ -1002,9 +1214,27 @@ namespace GalactikWars.Screens
                 (float)Math.Sin(p.ship.Rotation), 0.0f);
 
             float standoff = GameVariables.AllyStandoff;
-
-            return p.ship.Position + right * (lateral * standoff)
+            Vector3 offset = right * (lateral * standoff)
                 + forward * (ahead * standoff);
+
+            //never crowd the pilot: push the slot out to the minimum gap
+            float minDistance = GameVariables.AllyMinDistance;
+
+            if (offset.LengthSquared() < minDistance * minDistance)
+            {
+                if (offset.LengthSquared() > 0.0001f)
+                {
+                    offset.Normalize();
+                }
+                else
+                {
+                    offset = right;
+                }
+
+                offset *= minDistance;
+            }
+
+            return p.ship.Position + offset;
         }
 
         ///<summary>
@@ -1287,8 +1517,51 @@ namespace GalactikWars.Screens
         }
 
         ///<summary>
-        ///Steers every active rocket towards the nearest active asteroid,
-        ///so rockets home in on their target.
+        ///Rockets and atom bombs trickle back over time up to the escort's
+        ///loadout, so the pilot always has ordnance again eventually.
+        ///</summary>
+        private void RefillAmmo(float delta)
+        {
+            if (!p.ship.IsActive || p.lives <= 0)
+            {
+                return;
+            }
+
+            if (p.Rockets < escort.Rockets)
+            {
+                rocketRefillTimer += delta;
+
+                if (rocketRefillTimer >= GameVariables.RocketRefillSeconds)
+                {
+                    rocketRefillTimer -= GameVariables.RocketRefillSeconds;
+                    p.Rockets = Math.Min(escort.Rockets, p.Rockets + 1);
+                }
+            }
+            else
+            {
+                rocketRefillTimer = 0.0f;
+            }
+
+            if (p.AtomBombs < escort.AtomBombs)
+            {
+                atomRefillTimer += delta;
+
+                if (atomRefillTimer >= GameVariables.AtomBombRefillSeconds)
+                {
+                    atomRefillTimer -= GameVariables.AtomBombRefillSeconds;
+                    p.AtomBombs = Math.Min(escort.AtomBombs, p.AtomBombs + 1);
+                }
+            }
+            else
+            {
+                atomRefillTimer = 0.0f;
+            }
+        }
+
+        ///<summary>
+        ///Steers every active rocket towards the nearest active target — an
+        ///enemy ship (wave ships and the boss included) or an asteroid —
+        ///so rockets home in on whichever is closest.
         ///</summary>
         private void HomeRockets(GameTime gameTime)
         {
@@ -1337,6 +1610,26 @@ namespace GalactikWars.Screens
                     {
                         bestDistanceSq = distanceSq;
                         bestTarget = asteroid2List[i].position;
+                        targetFound = true;
+                    }
+                }
+
+                //enemy ships compete with the asteroids for the rocket's
+                //attention, so whichever is closest gets tracked
+                foreach (EnemyShip enemy in enemyShips)
+                {
+                    if (!enemy.IsActive)
+                    {
+                        continue;
+                    }
+
+                    float distanceSq = Vector3.DistanceSquared(
+                        p.rocketList[j].position, enemy.Position);
+
+                    if (distanceSq < bestDistanceSq)
+                    {
+                        bestDistanceSq = distanceSq;
+                        bestTarget = enemy.Position;
                         targetFound = true;
                     }
                 }
@@ -1474,10 +1767,11 @@ namespace GalactikWars.Screens
                     activeAsteroids = 0;
                     p.AtomBombs -= 1;
 
-                    //the blast takes the enemy ships with it
+                    //the blast takes the enemy ships with it; the boss is
+                    //too big and shrugs it off
                     foreach (EnemyShip enemy in enemyShips)
                     {
-                        if (enemy.IsActive && !enemy.IsAlly)
+                        if (enemy.IsActive && !enemy.IsAlly && !enemy.IsBoss)
                         {
                             enemy.IsActive = false;
                             p.Score += GameVariables.EnemyShipBonus;
@@ -1563,38 +1857,15 @@ namespace GalactikWars.Screens
                         EmitRcsJet(p, +1);
                     }
 
-                    //Move Up while the W key is pressed
+                    //Move Up while the W key is pressed: thrust along the
+                    //nose (the same forward direction the bullets leave)
                     if (p.ship.IsActive && input.IsNewKeyStillPress(Keys.W,
                         PlayerIndex.One))
                     {
                         //Create some velocity if the Up key is down.
                         Vector3 modelVelocityAdd = Vector3.Zero;
 
-                        //Find out what direction we should be thrusting, using rotation.
-                        modelVelocityAdd.X = -(float)Math.Sin(p.ship.Rotation);
-                        modelVelocityAdd.Y = +(float)Math.Cos(p.ship.Rotation);
-
-                        //Now scale our direction by pressing this key, with the
-                        //escort's thrust bonus (the Scout is 25% faster)
-                        modelVelocityAdd *= 6 * escort.ThrustScale;
-
-                        //Finally, add this vector to our velocity.
-                        p.ship.Update(modelVelocityAdd);
-
-                        soundHandler.PlayMyEngineSound();
-
-                        //twin thrusters venting from the front of the ship
-                        EmitForwardThrusters(p);
-                    }
-
-                    //Move Down while the S key is pressed
-                    if (p.ship.IsActive && input.IsNewKeyStillPress(Keys.S,
-                        PlayerIndex.One))
-                    {
-                        //Create some velocity if the Down key is down.
-                        Vector3 modelVelocityAdd = Vector3.Zero;
-
-                        //Find out what direction we should be thrusting, using rotation.
+                        //the nose points along (sin, -cos) at rotation 0
                         modelVelocityAdd.X = +(float)Math.Sin(p.ship.Rotation);
                         modelVelocityAdd.Y = -(float)Math.Cos(p.ship.Rotation);
 
@@ -1609,6 +1880,31 @@ namespace GalactikWars.Screens
 
                         //green plasma back push
                         EmitExhaust(p);
+                    }
+
+                    //Move Down while the S key is pressed: brake and thrust
+                    //backwards out of the nose thrusters
+                    if (p.ship.IsActive && input.IsNewKeyStillPress(Keys.S,
+                        PlayerIndex.One))
+                    {
+                        //Create some velocity if the Down key is down.
+                        Vector3 modelVelocityAdd = Vector3.Zero;
+
+                        //opposite of the nose direction
+                        modelVelocityAdd.X = -(float)Math.Sin(p.ship.Rotation);
+                        modelVelocityAdd.Y = +(float)Math.Cos(p.ship.Rotation);
+
+                        //Now scale our direction by pressing this key, with the
+                        //escort's thrust bonus (the Scout is 25% faster)
+                        modelVelocityAdd *= 6 * escort.ThrustScale;
+
+                        //Finally, add this vector to our velocity.
+                        p.ship.Update(modelVelocityAdd);
+
+                        soundHandler.PlayMyEngineSound();
+
+                        //twin thrusters venting from the front of the ship
+                        EmitForwardThrusters(p);
                     }
 
                     if (p.ship.IsActive
@@ -1684,6 +1980,9 @@ namespace GalactikWars.Screens
             if (IsActive)
             {
                 HomeRockets(gameTime);
+
+                //rockets and atom bombs trickle back over time
+                RefillAmmo((float)gameTime.ElapsedGameTime.TotalSeconds);
 
                 //recharge the held-trigger fire cooldown
                 bulletCooldownTimer -= (float)gameTime.ElapsedGameTime.TotalSeconds;
@@ -1946,27 +2245,40 @@ namespace GalactikWars.Screens
                         Vector2 enemyExplosionScreen = WorldToScreen(new Vector3(
                             collisionsHandler.explosionPosition.X,
                             collisionsHandler.explosionPosition.Y, 0.0f));
+                        int burst = enemy.IsBoss
+                            ? random.Next(24, 32)
+                            : random.Next(10, 15);
+
                         particles.particlesCreate(explosion,
                             enemyExplosionScreen.X, enemyExplosionScreen.Y,
-                            random.Next(10, 15), 2);
+                            burst, 2);
 
                         //a enemy ship was destroyed
-                        soundHandler.PlayCue("explosion2");
+                        soundHandler.PlayCue(enemy.IsBoss
+                            ? "explosion4"
+                            : "explosion2");
                     }
 
                     if (collisionsHandler.CheckForRocketEnemyShip(
                         rocketModel.Meshes[0].BoundingSphere.Radius,
                         p, enemy))
                     {
-                        //the rocket destroyed the enemy outright
+                        //the rocket destroyed the enemy outright (or hit
+                        //the boss for heavy shield damage)
                         Vector2 enemyRocketScreen = WorldToScreen(new Vector3(
                             collisionsHandler.explosionPosition.X,
                             collisionsHandler.explosionPosition.Y, 0.0f));
+                        int rocketBurst = enemy.IsBoss
+                            ? random.Next(24, 32)
+                            : random.Next(10, 15);
+
                         particles.particlesCreate(explosion,
                             enemyRocketScreen.X, enemyRocketScreen.Y,
-                            random.Next(10, 15), 2);
+                            rocketBurst, 2);
 
-                        soundHandler.PlayCue("explosion2");
+                        soundHandler.PlayCue(enemy.IsBoss
+                            ? "explosion4"
+                            : "explosion2");
                     }
                 }
 
@@ -1984,16 +2296,24 @@ namespace GalactikWars.Screens
                         && !enemy.IsActive)
                     {
                         //the ally shot destroyed the enemy: credit the player
-                        p.Score += GameVariables.EnemyShipBonus;
+                        p.Score += enemy.IsBoss
+                            ? GameVariables.BossBonus
+                            : GameVariables.EnemyShipBonus;
 
                         Vector2 allyKillScreen = WorldToScreen(new Vector3(
                             collisionsHandler.explosionPosition.X,
                             collisionsHandler.explosionPosition.Y, 0.0f));
+                        int allyBurst = enemy.IsBoss
+                            ? random.Next(24, 32)
+                            : random.Next(10, 15);
+
                         particles.particlesCreate(explosion,
                             allyKillScreen.X, allyKillScreen.Y,
-                            random.Next(10, 15), 2);
+                            allyBurst, 2);
 
-                        soundHandler.PlayCue("explosion2");
+                        soundHandler.PlayCue(enemy.IsBoss
+                            ? "explosion4"
+                            : "explosion2");
                     }
                 }
 
@@ -2096,7 +2416,9 @@ namespace GalactikWars.Screens
                             if (enemyDestroyed)
                             {
                                 //the ally rammed an enemy down: credit the player
-                                p.Score += GameVariables.EnemyShipBonus;
+                                p.Score += enemy.IsBoss
+                                    ? GameVariables.BossBonus
+                                    : GameVariables.EnemyShipBonus;
                             }
 
                             soundHandler.PlayCue("explosion2");
@@ -2241,11 +2563,12 @@ namespace GalactikWars.Screens
                 {
                     spriteBatch.Begin(SpriteSortMode.Immediate, BlendState.Opaque);
 
-                    Matrix enemyTransform = enemy.RotationMatrix
+                    Matrix enemyTransform = Matrix.CreateScale(enemy.Scale)
+                        * enemy.RotationMatrix
                         * Matrix.CreateTranslation(enemy.Position);
                     DrawModel(enemy.Model, enemyTransform, enemy.Transforms);
 
-                    for (int i = 0; i < GameVariables.NumBullets; i++)
+                    for (int i = 0; i < enemy.bulletList.Length; i++)
                     {
                         if (enemy.bulletList[i].IsActive)
                         {
@@ -2305,6 +2628,13 @@ namespace GalactikWars.Screens
                     wavePosition, Color.LightGreen);
             }
 
+            if (bossShip != null && bossShip.IsActive)
+            {
+                spriteBatch.DrawString(lucidaConsole,
+                    "BOSS: " + Math.Max(0, bossShip.Shield), bossPosition,
+                    Color.OrangeRed);
+            }
+
             if (p.Shield < 0)
             {
                 spriteBatch.DrawString(lucidaConsole, "Shield: 0%", shieldPosition, Color.LightGreen);
@@ -2330,6 +2660,19 @@ namespace GalactikWars.Screens
 
                 spriteBatch.DrawString(font, Resources.GameOver, titlePosition,
                     titleColor, 0, titleOrigin, titleScale, SpriteEffects.None, 0);
+            }
+            else if (gameWon)
+            {
+                //the UFO boss is down: show the victory banner before the
+                //screen hands control back to the main menu
+                const string winText = "You won!";
+                Vector2 winSize = font.MeasureString(winText);
+                Vector2 winPosition = new(
+                    (ScreenManager.GraphicsDevice.Viewport.Width - winSize.X) / 2.0f,
+                    (ScreenManager.GraphicsDevice.Viewport.Height - winSize.Y) / 2.0f);
+
+                spriteBatch.DrawString(font, winText, winPosition,
+                    Color.LightGreen);
             }
 
 

@@ -140,6 +140,14 @@ namespace GalactikWars.Handlers
 
         #region Enemy Ships
 
+        //the boss is worth far more than a wave ship
+        private static int ScoreFor(EnemyShip target)
+        {
+            return target.IsBoss
+                ? GameVariables.BossBonus
+                : GameVariables.EnemyShipBonus;
+        }
+
         //player or ally bullets hitting a red enemy / blue ally ship
         public bool CheckForBulletEnemyShip(float bulletRadius, Player shooter,
             EnemyShip target)
@@ -163,7 +171,7 @@ namespace GalactikWars.Handlers
                             if (target.Shield < 0)
                             {
                                 target.IsActive = false;
-                                shooter.Score += GameVariables.EnemyShipBonus;
+                                shooter.Score += ScoreFor(target);
                                 explosionPosition.X = target.Position.X;
                                 explosionPosition.Y = target.Position.Y;
                             }
@@ -212,7 +220,8 @@ namespace GalactikWars.Handlers
             return false;
         }
 
-        //rockets destroy red enemy / blue ally ships outright
+        //rockets destroy red enemy / blue ally ships outright; the boss is
+        //too big for that, so a rocket only takes a chunk out of its shield
         public bool CheckForRocketEnemyShip(float rocketRadius, Player shooter,
             EnemyShip target)
         {
@@ -230,9 +239,23 @@ namespace GalactikWars.Handlers
                         if (rocketSphere.Intersects(shipSphere))
                         {
                             shooter.rocketList[i].IsActive = false;
-                            target.Shield = -1;
+
+                            if (target.IsBoss)
+                            {
+                                target.Shield -= GameVariables.RocketDamage;
+
+                                if (target.Shield >= 0)
+                                {
+                                    return true;
+                                }
+                            }
+                            else
+                            {
+                                target.Shield = -1;
+                            }
+
                             target.IsActive = false;
-                            shooter.Score += GameVariables.EnemyShipBonus;
+                            shooter.Score += ScoreFor(target);
                             explosionPosition.X = target.Position.X;
                             explosionPosition.Y = target.Position.Y;
 
@@ -392,7 +415,7 @@ namespace GalactikWars.Handlers
             {
                 //the enemy's shield gave in: it blows up
                 enemy.IsActive = false;
-                p.Score += GameVariables.EnemyShipBonus;
+                p.Score += ScoreFor(enemy);
                 explosionPosition.X = enemy.Position.X;
                 explosionPosition.Y = enemy.Position.Y;
             }
@@ -402,7 +425,7 @@ namespace GalactikWars.Handlers
                 p.ship.IsActive = false;
                 p.lives--;
                 enemy.IsActive = false;
-                p.Score += GameVariables.EnemyShipBonus;
+                p.Score += ScoreFor(enemy);
                 explosionPosition.X = (p.ship.Position.X + enemy.Position.X) * 0.5f;
                 explosionPosition.Y = (p.ship.Position.Y + enemy.Position.Y) * 0.5f;
 

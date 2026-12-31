@@ -37,6 +37,11 @@ namespace GalactikWars.Entities
         //level 2+ wave ships dive in from the top and leave through the
         //bottom instead of wrapping around the playfield
         public bool IsWaveEnemy = false;
+        //the level boss is a scaled-up UFO, not a wave unit; rockets damage
+        //it instead of destroying it outright and the atom bomb leaves it
+        //standing
+        public bool IsBoss = false;
+        public float Scale = 1.0f;
         //wave ships fly their hull's signature manoeuvre; PatternTime counts
         //the seconds since the ship entered the screen
         public EnemyPattern Pattern = EnemyPattern.Dive;
@@ -103,14 +108,22 @@ namespace GalactikWars.Entities
         {
             float delta = (float)gameTime.ElapsedGameTime.TotalSeconds;
 
+            //count down towards the next shot (the steering code fires when
+            //this reaches zero and resets it)
+            if (fireTimer > 0.0f)
+            {
+                fireTimer -= delta;
+            }
+
             //add velocity to the current position, bleeding it off over time
             //(same motion model as the player's ship)
             Position += Velocity;
             Velocity *= 0.95f;
 
             //wrap around the playfield like the asteroids do; wave ships
-            //instead keep diving and leave through the bottom
-            if (!IsWaveEnemy)
+            //instead keep diving and leave through the bottom, and the boss
+            //starts above the playfield while it flies in
+            if (!IsWaveEnemy && !IsBoss)
             {
                 if (Position.X > GameVariables.PlayfieldSizeX)
                 {
@@ -133,7 +146,7 @@ namespace GalactikWars.Entities
                 }
             }
 
-            for (int i = 0; i < GameVariables.NumBullets; i++)
+            for (int i = 0; i < bulletList.Length; i++)
             {
                 if (bulletList[i].IsActive)
                 {
@@ -146,13 +159,30 @@ namespace GalactikWars.Entities
         {
             //fire from the nose along the facing direction (same rule as the
             //player's ship: the nose is RotationMatrix.Backward)
-            for (int i = 0; i < GameVariables.NumBullets; i++)
+            return ShootBulletInDirection(RotationMatrix.Backward);
+        }
+
+        ///<summary>
+        ///Fires one bullet in an arbitrary direction, for spread volleys that
+        ///do not follow the hull's nose (the level boss uses this).
+        ///</summary>
+        public bool ShootBulletInDirection(Vector3 direction)
+        {
+            if (direction.LengthSquared() < 0.0001f)
+            {
+                return false;
+            }
+
+            direction.Normalize();
+
+            for (int i = 0; i < bulletList.Length; i++)
             {
                 if (!bulletList[i].IsActive)
                 {
-                    bulletList[i].direction = RotationMatrix.Backward;
+                    bulletList[i].direction = direction;
                     bulletList[i].speed = GameVariables.BulletSpeedAdjustment;
-                    bulletList[i].position = Position + (200 * bulletList[i].direction);
+                    bulletList[i].position = Position
+                        + (200.0f * Scale * direction);
                     bulletList[i].IsActive = true;
 
                     return true;

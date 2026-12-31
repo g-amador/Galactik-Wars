@@ -48,6 +48,9 @@ namespace GalactikWars
         public const int RocketAmmo = 10;
         public const int NumBullets = 10;
         public const int NumAtomBombs = 2;
+        //ammo trickles back over time, never above the escort loadout
+        public const float RocketRefillSeconds = 10.0f;   //one rocket per interval
+        public const float AtomBombRefillSeconds = 40.0f; //one atom bomb per interval
         public const int BulletDamage = 10;
         public const int RocketDamage = 20;
         public const float BulletSpeedAdjustment = 100.0f;
@@ -79,6 +82,7 @@ namespace GalactikWars
         //its formation slot while the pilot strafes at full speed
         public const float AllyThrust = 360.0f;
         public const float AllyStandoff = 4500.0f;     //escort distance from the player
+        public const float AllyMinDistance = 3200.0f;  //closest the escort may fly to the pilot
         public const float AllyFireRange = 35000.0f;
 
         //level 2+ Raptor-style wave levels (phase 3): the pilot strafes and
@@ -103,6 +107,22 @@ namespace GalactikWars
 
         public const float WaveAsteroidMinSpeed = 800.0f;
         public const float WaveAsteroidMaxSpeed = 1100.0f;
+
+        //level boss (phase 3): a larger UFO (the Saucer hull), spawned as soon
+        //as the starfield reaches the end of the level
+        public const int BossHullIndex = 2;                //Saucer = UFO
+        public const float BossScale = 4.0f;               //model size multiplier
+        public const int BossShield = 400;                 //rockets still hurt, one hit no longer kills
+        public const int NumBossBullets = 32;              //room for spread volleys
+        public const int BossBonus = 5000;                 //score for a boss kill
+        public const float BossSweepX = 0.70f;             //horizontal patrol limit, fraction of PlayfieldSizeX
+        public const float BossPatrolSpeed = 68.0f;        //patrol speed, units per frame
+        public const float BossArrivalSpeed = 90.0f;       //descent speed, units per frame
+        public const float BossArrivalSnap = 40.0f;        //distance at which the descent ends
+        public const float BossSpawnY = 0.90f;             //start height, fraction of PlayfieldSizeY (above the top edge)
+        public const float BossHoldY = 0.55f;              //vertical centre, fraction of PlayfieldSizeY
+        public const float BossBobY = 0.10f;               //vertical bob, fraction of PlayfieldSizeY
+        public const float VictoryDelaySeconds = 4.0f;     //"You won!" stays up this long before the menu
 
         //ship-vs-ship shield collisions (phase 3): while both shields hold
         //the hulls bounce apart and drain power; when one shield gives in,

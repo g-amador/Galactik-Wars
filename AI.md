@@ -164,7 +164,9 @@ How the game plays today — keep these in sync when touching gameplay code:
 - **Rockets**: limited ammo (`GameVariables.RocketAmmo`, 10 per life),
   tracked by `Player.rockets` and shown on the single-player HUD. Before the
   player updates, `GameplayScreenSinglePlayer.HomeRockets` steers every
-  active rocket toward the nearest active asteroid via `Rocket.SteerToward`
+  active rocket toward the nearest active target — an active enemy ship
+  (free-roaming ships, wave ships and the boss alike) or an active asteroid —
+  via `Rocket.SteerToward`
   — a turn-rate-limited missile model (thruster correction, arcs instead of
   snapping). `Rocket.Update` re-derives `rotation` from `direction` every
   frame (`CreateRotationX(PiOver2) * CreateRotationZ(atan2(-dir.X, dir.Y))`)
@@ -199,11 +201,17 @@ How the game plays today — keep these in sync when touching gameplay code:
   Wedge = `Weave` (sine sweep paced by `WaveWeaveFrequency` and
   `WaveWeaveAmplitude` while descending), Saucer = `Swoop` (drops to
   `WaveSwoopHoldY`, strafes for `WaveSwoopHoldSeconds` then dives out);
-  all three keep turning their nose onto the pilot and firing. The ally
+  all three keep their nose pointed down-screen and fire straight down
+  rather than turning onto the pilot. The ally
   escort (the chosen escort's hull) flies the formation and gunnery style
   of its `EscortProfile.Ally` (`AllyBehavior`): `WingLeft`/`WingRight`
-  hold a slot beside the pilot, `WeaveAhead` sweeps a sine ahead,
-  `Orbit` circles the pilot and `Trail` hangs behind; targeting is
+  hold a slot beside the pilot, `WeaveAhead` sweeps a sine along the flank
+  while leaning ahead, `Orbit` circles on the pilot's flank (its ahead term
+  never goes negative) and `WingOuter` holds a wider flank slot — every
+  pattern stays beside the pilot, never behind, and `AllyFormationTarget`
+  clamps the slot to at least `AllyMinDistance` from the pilot while the
+  steering adds the same minimum-gap push when the hulls drift too close;
+  targeting is
   `NearestToAlly`, `NearestToPlayer` or `Farthest`, with per-escort fire
   interval, range and speed scale (`AllyFormationTarget`,
   `ChooseAllyTarget`). While thrusting it emits the same twin frontal
@@ -260,11 +268,13 @@ How the game plays today — keep these in sync when touching gameplay code:
   Standard` is the fallback loadout when no escort is picked. Each profile
   also carries an `AllyBehavior` that gives the escort its own flying
   pattern and gunnery habit: Guardian holds the left wing and targets
-  whoever is nearest the pilot; Scout sweeps wide ahead and fires quickly;
-  Rocketeer trails behind and snipes the farthest target in long range;
-  Bombardier orbits the pilot and targets the pilot's nearest threat;
-  Gunner holds the right wing and fires fastest. `Standard` uses the right
-  wing with nearest-to-ally targeting.
+  whoever is nearest the pilot; Scout sweeps wide along the flank and fires
+  quickly; Rocketeer holds the outer flank and snipes the farthest target in
+  long range; Bombardier orbits the pilot's flank and targets the pilot's
+  nearest threat; Gunner holds the right wing and fires fastest. The escort
+  always flies beside the pilot (never behind) and keeps at least
+  `AllyMinDistance` away from the hull. `Standard` uses the right wing with
+  nearest-to-ally targeting.
 - **Death flow (single-player)**: no manual respawn key. When the ship dies
   with lives left, a 1 s `respawnTimer` calls `WarpToCenter()` with the
   `hyperspace_activate` cue. With zero lives, a 4 s `gameOverTimer` returns
@@ -289,7 +299,7 @@ How the game plays today — keep these in sync when touching gameplay code:
   scaled to 1280x3200, so a 720p screen shows one slice of a long vertical
   strip instead of squashing the whole panorama. `ScrollingBackground` with
   `traverseOnce` flies that strip from start to end and stops there;
-  `ResetTraversal` restarts it for the next level. `ScrollSpeed` is
+  `ResetTraversal` restarts it for a fresh run. `ScrollSpeed` is
   80 px/s (slower than the original 120) so the Raptor level reads at a
   statelier pace; the wave triggers are fractions of `Progress`, so this
   also lengthens the level.
@@ -302,21 +312,52 @@ How the game plays today — keep these in sync when touching gameplay code:
   (`RotationMatrix.Backward`) points up-screen and its bullets and rockets
   fly up-screen. `Ship.WrapEdges` is false and `ClampRaptorPlayer` keeps the
   hull inside `RaptorLimitX`/`RaptorLimitY` fractions of the playfield. Level 1
-  keeps the free-roaming rotate-and-thrust controls.
-- **Level 2+ waves (phase 3)**: `Entities/WaveDirector` scripts five waves per
+  keeps the free-roaming rotate-and-thrust controls; its `W` key thrusts along
+  the nose `(sin(rotation), -cos(rotation))` with the main-engine exhaust and
+  `S` brakes/reverses out of the forward thrusters, so W/S are no longer
+  swapped relative to the hull's forward direction.
+- **Level 2+ waves (phase 3)**: `Entities/WaveDirector` scripts four waves per
   level (each level above the first scrolling one adds an enemy and an
   asteroid to every wave). A wave starts once the starfield
   `ScrollingBackground.Progress` passes its trigger and the previous wave has
   cleared, then releases its units on per-unit delays. The screen spawns
   enemies above the top edge with `IsWaveEnemy = true`: they dive at
   `WaveEnemyFallSpeed`, slide toward the pilot's column at up to
-  `WaveEnemyMaxDrift`, fire with the normal lock-on, and retire below the
-  bottom. Wave asteroids set `Asteroid.isWave = true`, so `Asteroid.Update`
+  `WaveEnemyMaxDrift`, keep their nose pointed down-screen (`Rotation = 0`)
+  and fire straight down on a timer rather than turning to track the pilot,
+  then retire below the bottom. Wave asteroids set `Asteroid.isWave = true`,
+  so `Asteroid.Update`
   skips the playfield wrap and deactivates them below the bottom (split
   fragments fall the same way). The initial free-roaming squadron and its
-  timed respawn are skipped on Raptor levels. The level ends when
-  `myBackground.IsComplete`, every wave has spawned and the field is clear;
-  the boss will later replace that ending.
+  timed respawn are skipped on Raptor levels.
+- **Level boss (phase 3)**: the boss is always the UFO — the Saucer hull
+  (`GameVariables.BossHullIndex = 2`, `EnemyPattern.Swoop`). As soon as
+  `myBackground.IsComplete` (the starfield has reached the end of the level),
+  `SpawnBoss` adds it to `enemyShips` with `IsBoss = true`, `Scale =
+  BossScale` (4x), `Shield = BossShield` (400) and `NumBossBullets` slug
+  slots. `SpawnBoss` places it just above the visible top edge at
+  `PlayfieldSizeY * BossSpawnY` plus its scaled radius; `SteerRaptorBoss`
+  first descends it smoothly to the `BossHoldY` patrol line (clamped by
+  `BossArrivalSpeed`, ending within `BossArrivalSnap`, with no guns until it
+  is in position), then picks a random left/right direction and patrols
+  horizontally at `BossPatrolSpeed`, reversing (`bossPatrolDirection`) once
+  it reaches the `BossSweepX` map-edge limit. It bobs gently (`BossBobY`)
+  and never rotates. `FireBossVolley` fires an eight-way ring
+  every 2 s through `EnemyShip.ShootBulletInDirection`. Rockets deal
+  `RocketDamage` to the boss instead of destroying it, the atom bomb skips
+  `IsBoss`, and a boss kill scores `BossBonus` (5000). When the boss dies
+  `UpdateWaveDirector` sets `gameWon`, shows a centred "You won!" banner for
+  `VictoryDelaySeconds` (4 s) and then loads the main menu (the run ends; no
+  further level is started).
+- **Ammo refill**: `RefillAmmo` on `GameplayScreenSinglePlayer` ticks
+  `rocketRefillTimer` and `atomRefillTimer` while the pilot is alive and adds
+  one rocket per `RocketRefillSeconds` (10 s) and one atom bomb per
+  `AtomBombRefillSeconds` (40 s), clamped to the escort's `Rockets` /
+  `AtomBombs` loadout so the escort bonuses still decide the ceiling.
+- **Enemy fire timers**: `EnemyShip.Update` counts `fireTimer` down with
+  the frame delta, so the initial 1–2 s opening delay (and every reset
+  after a shot) actually elapses. Before this the timer never reached zero,
+  so enemies and the escort never fired.
 - **Planned enemy & escort behaviour (to do later, not implemented yet)**:
   enemies should traverse the map top to bottom as in Raptor, each ship
   with its own movement and attack style per level. Level 1: Pencil makes

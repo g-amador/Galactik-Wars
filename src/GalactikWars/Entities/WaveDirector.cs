@@ -163,16 +163,6 @@ namespace GalactikWars.Entities
                 AsteroidSpawn(true, 0.55f, 1.2f),
                 AsteroidSpawn(false, 0.15f, 1.5f));
 
-            AddWave(0.82f,
-                Enemy(2, -0.55f, 0.0f),
-                Enemy(0, 0.0f, 0.3f),
-                Enemy(1, 0.55f, 0.6f),
-                AsteroidSpawn(true, -0.65f, 1.0f),
-                AsteroidSpawn(true, 0.0f, 1.25f),
-                AsteroidSpawn(true, 0.65f, 1.5f),
-                AsteroidSpawn(false, -0.35f, 1.7f),
-                AsteroidSpawn(false, 0.35f, 1.9f));
-
             //each level after the first scrolling one adds one more enemy and
             //one more asteroid per wave, so the gauntlet keeps growing
             if (extra > 0)

@@ -115,23 +115,40 @@ screen draws it with `SamplerState.LinearWrap`). Level 1 instead picks one of
 parallax shift.
 
 `Entities/WaveDirector` turns level 2+ into a scrolling shooter: it holds the
-five scripted waves for a level, starts each one when the starfield
+four scripted waves for a level, starts each one when the starfield
 `Progress` passes its trigger and the previous wave has cleared, and releases
 the scheduled enemy ships and asteroids on per-unit delays through a
 `WaveSpawn` callback. `GameplayScreenSinglePlayer` owns the actual units:
 wave enemies (`EnemyShip.IsWaveEnemy`) enter from above and retire below the
 bottom, wave asteroids (`Asteroid.isWave`) fall past instead of wrapping, and
-the level closes once the starfield is complete and the last wave is clear.
+once the starfield is complete (the end of the level) the UFO boss
+arrives; its defeat wins the run instead of starting another level.
 Every enemy hull flies its own movement pattern (`EnemyShip.Pattern`):
 Pencil dives, Wedge weaves a sine and Saucer swoops to a hold line, strafes
-and then dives out. The future level boss is planned as a larger version of
-one of those enemy ships.
+and then dives out; wave ships keep their nose down-screen (`Rotation = 0`)
+and fire straight down instead of aiming at the pilot. The level boss is
+always a larger UFO — the Saucer hull, `GameVariables.BossHullIndex`, with
+`EnemyShip.IsBoss`, `Scale` and `BossScale` (4x). `SpawnBoss` places it
+above the visible top edge and `SteerRaptorBoss` in
+`GameplayScreenSinglePlayer` descends it smoothly to the patrol line, then
+patrols it horizontally across the upper screen in a randomly chosen
+initial direction, reversing (`bossPatrolDirection`) at the `BossSweepX`
+map-edge limit with a gentle bob and no rotation. `FireBossVolley` fires an
+eight-way ring with `EnemyShip.ShootBulletInDirection`, and
+`UpdateWaveDirector` shows a "You won!" banner for `VictoryDelaySeconds`
+after the boss dies and returns to the main menu. `RefillAmmo` in
+`GameplayScreenSinglePlayer` trickles rockets and atom bombs back up to the
+escort loadout while flying. Rockets damage the boss instead of killing it
+outright, the atom bomb skips it, and `ScoreFor` in `CollisionsHandler`
+awards `BossBonus`.
 
 The ally escort's flight and gunnery come from its `EscortProfile.Ally`
 (`AllyBehavior` in `Entities/EscortProfile.cs`): a formation pattern
-(WingLeft/WingRight/WeaveAhead/Orbit/Trail), a targeting habit
+(WingLeft/WingRight/WeaveAhead/Orbit/WingOuter), a targeting habit
 (NearestToAlly/NearestToPlayer/Farthest), and its own fire interval, range
-and speed scale. `AllyFormationTarget` and `ChooseAllyTarget` in
+and speed scale. Every formation slot sits beside the pilot (never behind)
+and is clamped to at least `AllyMinDistance` from the pilot.
+`AllyFormationTarget` and `ChooseAllyTarget` in
 `GameplayScreenSinglePlayer` turn those into motion and fire.
 
 Planned for a later pass (not implemented yet): top-to-bottom Raptor-style
