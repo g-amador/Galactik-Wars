@@ -68,6 +68,7 @@ namespace GalactikWars.ScreenManager
             get
             {
                 return IsNewKeyPress(Keys.Up) ||
+                       IsNewKeyPress(Keys.W) ||
                        IsNewButtonPress(Buttons.DPadUp) ||
                        IsNewButtonPress(Buttons.LeftThumbstickUp);
             }
@@ -83,8 +84,41 @@ namespace GalactikWars.ScreenManager
             get
             {
                 return IsNewKeyPress(Keys.Down) ||
+                       IsNewKeyPress(Keys.S) ||
                        IsNewButtonPress(Buttons.DPadDown) ||
                        IsNewButtonPress(Buttons.LeftThumbstickDown);
+            }
+        }
+
+
+        ///<summary>
+        ///Checks for a "menu left" input action, from any player,
+        ///on either keyboard or gamepad.
+        ///</summary>
+        public bool MenuLeft
+        {
+            get
+            {
+                return IsNewKeyPress(Keys.Left) ||
+                       IsNewKeyPress(Keys.A) ||
+                       IsNewButtonPress(Buttons.DPadLeft) ||
+                       IsNewButtonPress(Buttons.LeftThumbstickLeft);
+            }
+        }
+
+
+        ///<summary>
+        ///Checks for a "menu right" input action, from any player,
+        ///on either keyboard or gamepad.
+        ///</summary>
+        public bool MenuRight
+        {
+            get
+            {
+                return IsNewKeyPress(Keys.Right) ||
+                       IsNewKeyPress(Keys.D) ||
+                       IsNewButtonPress(Buttons.DPadRight) ||
+                       IsNewButtonPress(Buttons.LeftThumbstickRight);
             }
         }
 
@@ -207,6 +241,18 @@ namespace GalactikWars.ScreenManager
         {
             return ((CurrentMouseState.LeftButton == ButtonState.Pressed) &&
                     (LastMouseState.LeftButton != ButtonState.Pressed) &&
+                    GameVariables.MouseActive);
+        }
+
+
+        ///<summary>
+        ///Author: GNPA & STX
+        ///Helper for checking if Mouse Left Button is held down during this
+        ///update (used by the held-trigger fire cooldown).
+        ///</summary>
+        public bool IsMouseLeftButtonStillPressed()
+        {
+            return ((CurrentMouseState.LeftButton == ButtonState.Pressed) &&
                     GameVariables.MouseActive);
         }
 

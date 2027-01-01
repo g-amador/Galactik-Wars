@@ -77,7 +77,9 @@ namespace GalactikWars.Screens
         ///</summary>
         private void SinglePlayerMenuEntrySelected(object sender, EventArgs e)
         {
-            LoadingScreen.Load(ScreenManager, true, new GameplayScreenSinglePlayer());
+            //pick the hull (and team color) first, then the escort; the escort
+            //grants the pilot's loadout advantage
+            ScreenManager.AddScreen(new ShipSelectionScreen());
         }
 
 

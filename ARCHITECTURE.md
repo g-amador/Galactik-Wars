@@ -22,7 +22,7 @@ in porting it from XNA Game Studio 2.0 (2008) to MonoGame 3.8.6.1 on .NET 10.
 │      │              └── MessageDisplayComponent (on-screen messages)             │
 │      ├── Handlers/    SoundHandler, CollisionsHandler                            │
 │      ├── Entities/   Ship, Asteroid, Bullet, Rocket, Player, CCamera,            │
-│      │               ScrollingBackground                                        │
+│      │               ScrollingBackground, EnemyShip, WaveDirector               │
 │      ├── Particles/   Particle, ParticleSystem                                   │
 │      └── Net/  GalactikWars.Net (LAN networking library, UDP)                   │
 │                                                                 │
@@ -72,9 +72,17 @@ removed.
 | `MainMenuScreen` | Single player / Multiplayer / Options / Credits / Exit |
 | `ControlsScreen`, `OptionsMenuScreen`, `SoundScreen`, `CreditsScreen` | Settings and info |
 | `PauseMenuScreen` | Pause / resume / quit |
+| `ShipSelectionScreen` | Single-player hull pick with a rotating 3D preview and team colour |
+| `EscortSelectionScreen` | Single-player escort pick (one loadout advantage per escort) |
 | `GameplayScreenSinglePlayer` | Single-player combat |
 | `GameplayScreenMultiplayer` | Networked combat (sends/receives game data packets) |
 | `LoadingScreen` | Asynchronous world load with progress animation |
+
+`ModelPreviewRenderer` draws a hull as a spinning 3D model inside a
+back-buffer rectangle, so the two single-player pickers can show the real
+ships before launch. The camera sits in front of the hull, 30 degrees above
+its plane, far back with a narrow field of view — the ship is seen from the
+front (top and sides) instead of straight from above.
 
 ### 2.4 Networking screens — `Networking/`
 
@@ -97,6 +105,62 @@ Root-level classes: `Game` (entry point + F11 fullscreen toggle) and
 `GameVariables` (global tunables). `Handlers/CollisionsHandler` performs the
 collision pass between ships, asteroids and projectiles; `Particles/`
 (`Particle`, `ParticleSystem`) renders explosions and trails.
+`Entities/ScrollingBackground` is the level 2+ Raptor-style backdrop: it
+stretches the rotated `textures/starfield` (the 10000x4000 source turned 90°
+and scaled to 1280x3200, so one screen shows a slice of a long strip) to the
+viewport width and flies it from start to end once per level with linear
+wrapping, stopping on the last slice where the boss waits (the gameplay
+screen draws it with `SamplerState.LinearWrap`). Level 1 instead picks one of
+`textures/Space_Background1-4` at random per level and draws it with a
+parallax shift.
+
+`Entities/WaveDirector` turns level 2+ into a scrolling shooter: it holds the
+four scripted waves for a level, starts each one when the starfield
+`Progress` passes its trigger and the previous wave has cleared, and releases
+the scheduled enemy ships and asteroids on per-unit delays through a
+`WaveSpawn` callback. `GameplayScreenSinglePlayer` owns the actual units:
+wave enemies (`EnemyShip.IsWaveEnemy`) enter from above and retire below the
+bottom, wave asteroids (`Asteroid.isWave`) fall past instead of wrapping, and
+once the starfield is complete (the end of the level) the UFO boss
+arrives; its defeat wins the run instead of starting another level.
+Every enemy hull flies its own movement pattern (`EnemyShip.Pattern`):
+Pencil dives, Wedge weaves a sine and Saucer swoops to a hold line, strafes
+and then dives out; wave ships keep their nose down-screen (`Rotation = 0`)
+and fire straight down instead of aiming at the pilot. The level boss is
+always a larger UFO — the Saucer hull, `GameVariables.BossHullIndex`, with
+`EnemyShip.IsBoss`, `Scale` and `BossScale` (4x). `SpawnBoss` places it
+above the visible top edge and `SteerRaptorBoss` in
+`GameplayScreenSinglePlayer` descends it smoothly to the patrol line, then
+patrols it horizontally across the upper screen in a randomly chosen
+initial direction, reversing (`bossPatrolDirection`) at the `BossSweepX`
+map-edge limit with a gentle bob and no rotation. `FireBossVolley` fires an
+eight-way ring with `EnemyShip.ShootBulletInDirection`, and
+`UpdateWaveDirector` shows a "You won!" banner for `VictoryDelaySeconds`
+after the boss dies and returns to the main menu. `RefillAmmo` in
+`GameplayScreenSinglePlayer` trickles rockets and atom bombs back up to the
+escort loadout while flying. Rockets damage the boss instead of killing it
+outright, the atom bomb skips it, and `ScoreFor` in `CollisionsHandler`
+awards `BossBonus`.
+
+The ally escort's flight and gunnery come from its `EscortProfile.Ally`
+(`AllyBehavior` in `Entities/EscortProfile.cs`): a formation pattern
+(WingLeft/WingRight/WeaveAhead/Orbit/WingOuter), a targeting habit
+(NearestToAlly/NearestToPlayer/Farthest), and its own fire interval, range
+and speed scale. Every formation slot sits beside the pilot (never behind)
+and is clamped to at least `AllyMinDistance` from the pilot.
+`AllyFormationTarget` and `ChooseAllyTarget` in
+`GameplayScreenSinglePlayer` turn those into motion and fire.
+
+Planned for a later pass (not implemented yet): top-to-bottom Raptor-style
+traversal for every enemy with a per-level movement and attack pattern
+(UFO/Saucer dancing diagonals firing forward regardless of alignment,
+Pencil (rocket-firing ship) straight descent with a three-shot
+diagonal/vertical volley (rockets are the pilot's projectiles),
+Wedge left-right descent firing occasionally; level 1 has the Pencil
+jousting through the pilot, the Wedge orbit-strafing in a dogfight spiral
+and the Saucer sniping from long range near the asteroid field edge), and
+a more independent escort that roams further from the pilot and engages on
+its own.
 
 ### 2.6 Audio — `Handlers/SoundHandler.cs`
 
@@ -194,9 +258,10 @@ source tree — and its paths are relative to that folder. It imports:
 - **Models** — 11 DirectX `.x` meshes under `assets/models/`: the 4 original
   asteroids plus the 7 ships/sphere converted from FBX (see §5). Built with
   the `XImporter`.
-- **Textures** — `.png`, `.tga` and `.dds` files under `assets/textures/`
-  (plus UI textures under `assets/ui/`), built with their respective
-  importers.
+- **Textures** — `.png` and `.tga` files under `assets/textures/` (plus UI
+  textures under `assets/ui/`), built with their respective importers. The
+  level backdrops are `Space_Background1-4.png` (1920x1080) and
+  `starfield.png` (the rotated 1280x3200 level-2 strip).
 - **Fonts** — 3 spritefonts under `assets/fonts/` (`gamefont`, `menufont`,
   `LucidaConsole`). The original `Lucida Console.spritefont` was renamed to
   `LucidaConsole.spritefont` (the MGCB parser does not strip quotes from
@@ -223,6 +288,20 @@ small converter tool lives in `tools/FbxToXConverter/`:
   `Model … "Mesh"` node; arrays are inline, spanning multiple lines).
 - Unrolls polygon-vertex attributes (normals `ByVertice`/`ByPolygonVertex`,
   UVs `Direct`/`IndexToDirect`) into a split vertex list.
+- Flips the V texture coordinate (`v = 1 - v`). The hull atlases are sampled
+  with V growing down from the top row of the image, the opposite of the
+  bottom-up UV space Maya wrote into the FBX; without the flip every red hull
+  shows its atlas upside down (exhaust strip on the nose, black gaps across
+  the saucer).
+- Keeps the source materials. Each hull is split into an atlas-textured body
+  plus flat-coloured cockpit and engine materials, and the FBX marks per
+  polygon whether it is textured (`LayerElementTexture`) and which material it
+  uses (`LayerElementMaterial`). The `.x` gets one `Material` per pair with the
+  source diffuse/specular/shininess values and only the body pointing at the
+  atlas. Flattening everything into one atlas material - what the converter did
+  before - painted the cockpit and engines with whatever atlas art sat under
+  their unused UVs, which is why the blue Pencil and Wedge looked wrong while
+  the red hulls (whose cockpit covers only a few hundred triangles) passed.
 - Fan-triangulates polygons.
 - Bakes the owning node transform into a `FrameTransformMatrix` so the bone
   hierarchy matches what the original XNA pipeline produced.
